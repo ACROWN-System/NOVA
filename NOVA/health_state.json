@@ -1682,35 +1682,34 @@
   "observations": {},
   "provider_rotation": {
     "ai-heart": {
-      "last_completed_at": "2026-12-05T14:54:23.851980+00:00",
+      "last_completed_at": "2026-12-05T22:40:32.452689+00:00",
       "last_probe_providers": [
-        "cloudflare",
-        "groq"
+        "gemini"
       ],
-      "last_schedule_processed_at": "2026-12-05T14:54:23.851980+00:00",
+      "last_schedule_processed_at": "2026-12-05T22:40:32.452689+00:00",
       "last_schedule_reason": "ROLLING_INTERVAL",
       "last_scheduled_at": "2026-10-08T12:32:24.729000+00:00",
       "last_scheduled_provider": "mistral",
       "last_selection_decision": {
         "details": {},
-        "due_at": "2026-12-05T11:12:27.919944+00:00",
+        "due_at": "2026-12-05T20:54:23.851980+00:00",
         "preempted": false,
-        "provider": "cloudflare",
+        "provider": "gemini",
         "reason": "SCHEDULED_DUE"
       },
       "last_selection_reason": "SCHEDULED_DUE",
       "last_skipped_providers": [],
-      "next_index": 1,
-      "next_provider": "gemini",
+      "next_index": 2,
+      "next_provider": "cloudflare",
       "probe_queue": [
-        "gemini",
         "cloudflare",
-        "groq"
+        "groq",
+        "gemini"
       ],
       "probe_schedule": {
-        "cloudflare": "2026-12-06T02:54:23.851980+00:00",
-        "gemini": "2026-12-05T20:54:23.851980+00:00",
-        "groq": "2026-12-06T08:54:23.851980+00:00"
+        "cloudflare": "2026-12-06T04:40:32.452689+00:00",
+        "gemini": "2026-12-06T16:40:32.452689+00:00",
+        "groq": "2026-12-06T10:40:32.452689+00:00"
       },
       "schedule_interval_seconds": 21600.0,
       "schedule_status": "READY"
@@ -3435,40 +3434,6 @@
       "health_status": "HEALTHY",
       "history": [
         {
-          "action": "MONITOR_AND_DEPRIORITIZE",
-          "actual_model": "gemini-3.1-flash-lite",
-          "api_status": 200,
-          "authentication": "PASS",
-          "baseline_latency_ms": 1092.846,
-          "capacity": {
-            "call_allowances": {},
-            "last_request_usage": {
-              "candidatesTokenCount": 20,
-              "promptTokenCount": 34,
-              "promptTokensDetails": "[{'modality': 'TEXT', 'tokenCount': 34}]",
-              "serviceTier": "standard",
-              "totalTokenCount": 54
-            },
-            "measurement_state": "NOT_EXPOSED",
-            "metrics": {},
-            "observed_at": "2026-11-21T04:47:49.104430+00:00",
-            "provider": "gemini",
-            "resources": {}
-          },
-          "credential_env": "GEMINI_API_KEY_01",
-          "error_class": null,
-          "error_detail": null,
-          "health_status": "DEGRADED",
-          "latency_degraded": true,
-          "latency_ms": 14546.503,
-          "observed_at": "2026-11-21T04:47:49.104536+00:00",
-          "probe_role": "failover_probe",
-          "provider": "gemini",
-          "quality_status": "PASS",
-          "requested_model": "gemini-3.1-flash-lite",
-          "response_valid": true
-        },
-        {
           "action": "MAINTAIN",
           "actual_model": "gemini-3.1-flash-lite",
           "api_status": 200,
@@ -4189,6 +4154,40 @@
           "quality_status": "PASS",
           "requested_model": "gemini-3.1-flash-lite",
           "response_valid": true
+        },
+        {
+          "action": "MAINTAIN",
+          "actual_model": "gemini-3.1-flash-lite",
+          "api_status": 200,
+          "authentication": "PASS",
+          "baseline_latency_ms": 1051.696,
+          "capacity": {
+            "call_allowances": {},
+            "last_request_usage": {
+              "candidatesTokenCount": 20,
+              "promptTokenCount": 34,
+              "promptTokensDetails": "[{'modality': 'TEXT', 'tokenCount': 34}]",
+              "serviceTier": "standard",
+              "totalTokenCount": 54
+            },
+            "measurement_state": "NOT_EXPOSED",
+            "metrics": {},
+            "observed_at": "2026-12-05T22:40:32.452561+00:00",
+            "provider": "gemini",
+            "resources": {}
+          },
+          "credential_env": "GEMINI_API_KEY_01",
+          "error_class": null,
+          "error_detail": null,
+          "health_status": "HEALTHY",
+          "latency_degraded": false,
+          "latency_ms": 755.877,
+          "observed_at": "2026-12-05T22:40:32.452660+00:00",
+          "probe_role": "scheduled_probe",
+          "provider": "gemini",
+          "quality_status": "PASS",
+          "requested_model": "gemini-3.1-flash-lite",
+          "response_valid": true
         }
       ],
       "last_action": "MAINTAIN",
@@ -4203,7 +4202,7 @@
         },
         "measurement_state": "NOT_EXPOSED",
         "metrics": {},
-        "observed_at": "2026-12-04T20:04:47.587474+00:00",
+        "observed_at": "2026-12-05T22:40:32.452561+00:00",
         "provider": "gemini",
         "resources": {}
       },
@@ -4224,7 +4223,7 @@
           },
           "measurement_state": "NOT_EXPOSED",
           "metrics": {},
-          "observed_at": "2026-12-04T20:04:47.587474+00:00",
+          "observed_at": "2026-12-05T22:40:32.452561+00:00",
           "provider": "gemini",
           "resources": {}
         },
@@ -4233,16 +4232,15 @@
         "error_detail": null,
         "health_status": "HEALTHY",
         "latency_degraded": false,
-        "latency_ms": 1709.582,
-        "observed_at": "2026-12-04T20:04:47.587571+00:00",
-        "probe_role": "failover_probe",
+        "latency_ms": 755.877,
+        "observed_at": "2026-12-05T22:40:32.452660+00:00",
+        "probe_role": "scheduled_probe",
         "provider": "gemini",
         "quality_status": "PASS",
         "requested_model": "gemini-3.1-flash-lite",
         "response_valid": true
       },
       "latency_ms": [
-        4157.373,
         1126.168,
         1113.822,
         792.408,
@@ -4265,7 +4263,8 @@
         23587.07,
         25456.636,
         1051.696,
-        1709.582
+        1709.582,
+        755.877
       ],
       "namespace": "ai-heart",
       "provider": "gemini",
@@ -9492,5 +9491,5 @@
       "requested_model": "mistral-small-latest"
     }
   },
-  "updated_at": "2026-12-05T14:59:49.018116+00:00"
+  "updated_at": "2026-12-05T22:40:32.452671+00:00"
 }
