@@ -850,18 +850,6 @@
         "credential_env": "HF_ZEROGPU_TOKEN_01",
         "gpu_capacity_status": "UNVERIFIED",
         "latency_ms": null,
-        "observed_at": "2026-12-01T08:25:28.911337+00:00",
-        "provider": "huggingface_zerogpu"
-      },
-      {
-        "api_status": null,
-        "auth_probe_status": "REQUIRED_NOT_CONFIGURED",
-        "available_credits": null,
-        "candidate_status": "CANDIDATE_NOT_ACTIVATED",
-        "credential_configured": false,
-        "credential_env": "HF_ZEROGPU_TOKEN_01",
-        "gpu_capacity_status": "UNVERIFIED",
-        "latency_ms": null,
         "observed_at": "2026-12-02T09:55:48.560670+00:00",
         "provider": "huggingface_zerogpu"
       },
@@ -984,21 +972,21 @@
         "latency_ms": null,
         "observed_at": "2026-12-07T05:38:20.261078+00:00",
         "provider": "huggingface_zerogpu"
-      }
-    ],
-    "nosana": [
+      },
       {
         "api_status": null,
         "auth_probe_status": "REQUIRED_NOT_CONFIGURED",
         "available_credits": null,
         "candidate_status": "CANDIDATE_NOT_ACTIVATED",
         "credential_configured": false,
-        "credential_env": "NOSANA_GPU_API_KEY_01",
+        "credential_env": "HF_ZEROGPU_TOKEN_01",
         "gpu_capacity_status": "UNVERIFIED",
         "latency_ms": null,
-        "observed_at": "2026-12-01T08:25:28.911332+00:00",
-        "provider": "nosana"
-      },
+        "observed_at": "2026-12-07T18:05:21.741365+00:00",
+        "provider": "huggingface_zerogpu"
+      }
+    ],
+    "nosana": [
       {
         "api_status": null,
         "auth_probe_status": "REQUIRED_NOT_CONFIGURED",
@@ -1130,6 +1118,18 @@
         "latency_ms": null,
         "observed_at": "2026-12-07T05:38:20.261073+00:00",
         "provider": "nosana"
+      },
+      {
+        "api_status": null,
+        "auth_probe_status": "REQUIRED_NOT_CONFIGURED",
+        "available_credits": null,
+        "candidate_status": "CANDIDATE_NOT_ACTIVATED",
+        "credential_configured": false,
+        "credential_env": "NOSANA_GPU_API_KEY_01",
+        "gpu_capacity_status": "UNVERIFIED",
+        "latency_ms": null,
+        "observed_at": "2026-12-07T18:05:21.741357+00:00",
+        "provider": "nosana"
       }
     ]
   },
@@ -1153,7 +1153,7 @@
       "difference_to_reference_after_verified_active_recurring_capacity_gpu_minutes_per_month": 86400,
       "intended_use_mode": "noncommercial_research_and_development",
       "known_advertised_gpu_minutes_per_30_day_month_not_counted": 150,
-      "observed_at": "2026-12-07T05:38:20.260754+00:00",
+      "observed_at": "2026-12-07T18:05:21.740863+00:00",
       "operational_provider_count": 0,
       "planning_reference_configuration_status": "VALID",
       "planning_reference_gpu_minutes_per_month": 86400,
@@ -1583,7 +1583,7 @@
         "credential_env": "NOSANA_GPU_API_KEY_01",
         "gpu_capacity_status": "UNVERIFIED",
         "latency_ms": null,
-        "observed_at": "2026-12-07T05:38:20.261073+00:00",
+        "observed_at": "2026-12-07T18:05:21.741357+00:00",
         "provider": "nosana"
       },
       {
@@ -1595,12 +1595,12 @@
         "credential_env": "HF_ZEROGPU_TOKEN_01",
         "gpu_capacity_status": "UNVERIFIED",
         "latency_ms": null,
-        "observed_at": "2026-12-07T05:38:20.261078+00:00",
+        "observed_at": "2026-12-07T18:05:21.741365+00:00",
         "provider": "huggingface_zerogpu"
       }
     ],
     "message": "No GPU providers are activated. Candidate credentials are monitored separately; authentication does not prove GPU allocation or remaining GPU quota.",
-    "observed_at": "2026-12-07T05:38:20.261087+00:00",
+    "observed_at": "2026-12-07T18:05:21.741376+00:00",
     "status": "UNCONFIGURED"
   },
   "last_llm_key_heartbeat": {
@@ -9480,5 +9480,5 @@
       "requested_model": "mistral-small-latest"
     }
   },
-  "updated_at": "2026-12-07T17:53:01.616371+00:00"
+  "updated_at": "2026-12-07T18:05:21.741376+00:00"
 }
