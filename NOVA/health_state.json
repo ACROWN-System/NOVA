@@ -1670,35 +1670,34 @@
   "observations": {},
   "provider_rotation": {
     "ai-heart": {
-      "last_completed_at": "2026-12-07T17:52:47.467644+00:00",
+      "last_completed_at": "2026-12-08T00:49:41.872425+00:00",
       "last_probe_providers": [
-        "cloudflare",
-        "groq"
+        "gemini"
       ],
-      "last_schedule_processed_at": "2026-12-07T17:52:47.467644+00:00",
+      "last_schedule_processed_at": "2026-12-08T00:49:41.872425+00:00",
       "last_schedule_reason": "ROLLING_INTERVAL",
       "last_scheduled_at": "2026-10-08T12:32:24.729000+00:00",
       "last_scheduled_provider": "mistral",
       "last_selection_decision": {
         "details": {},
-        "due_at": "2026-12-07T17:45:27.928788+00:00",
+        "due_at": "2026-12-07T23:52:47.467644+00:00",
         "preempted": false,
-        "provider": "cloudflare",
+        "provider": "gemini",
         "reason": "SCHEDULED_DUE"
       },
       "last_selection_reason": "SCHEDULED_DUE",
       "last_skipped_providers": [],
-      "next_index": 1,
-      "next_provider": "gemini",
+      "next_index": 2,
+      "next_provider": "cloudflare",
       "probe_queue": [
-        "gemini",
         "cloudflare",
-        "groq"
+        "groq",
+        "gemini"
       ],
       "probe_schedule": {
-        "cloudflare": "2026-12-08T05:52:47.467644+00:00",
-        "gemini": "2026-12-07T23:52:47.467644+00:00",
-        "groq": "2026-12-08T11:52:47.467644+00:00"
+        "cloudflare": "2026-12-08T06:49:41.872425+00:00",
+        "gemini": "2026-12-08T18:49:41.872425+00:00",
+        "groq": "2026-12-08T12:49:41.872425+00:00"
       },
       "schedule_interval_seconds": 21600.0,
       "schedule_status": "READY"
@@ -3433,25 +3432,6 @@
           "error_detail": "{\"code\":\"503\",\"http_status\":503}",
           "health_status": "DEGRADED",
           "latency_degraded": false,
-          "latency_ms": 581.276,
-          "observed_at": "2026-11-23T16:49:54.821061+00:00",
-          "probe_role": "failover_probe",
-          "provider": "gemini",
-          "quality_status": "NOT_APPLICABLE",
-          "requested_model": "gemini-3.1-flash-lite",
-          "response_valid": false
-        },
-        {
-          "action": "MONITOR_AND_DEPRIORITIZE",
-          "actual_model": null,
-          "api_status": 503,
-          "authentication": "UNKNOWN",
-          "baseline_latency_ms": 1092.846,
-          "credential_env": "GEMINI_API_KEY_01",
-          "error_class": "transient",
-          "error_detail": "{\"code\":\"503\",\"http_status\":503}",
-          "health_status": "DEGRADED",
-          "latency_degraded": false,
           "latency_ms": 868.03,
           "observed_at": "2026-11-24T03:37:11.212394+00:00",
           "probe_role": "scheduled_probe",
@@ -4177,6 +4157,40 @@
           "quality_status": "PASS",
           "requested_model": "gemini-3.1-flash-lite",
           "response_valid": true
+        },
+        {
+          "action": "MAINTAIN",
+          "actual_model": "gemini-3.1-flash-lite",
+          "api_status": 200,
+          "authentication": "PASS",
+          "baseline_latency_ms": 938.019,
+          "capacity": {
+            "call_allowances": {},
+            "last_request_usage": {
+              "candidatesTokenCount": 20,
+              "promptTokenCount": 34,
+              "promptTokensDetails": "[{'modality': 'TEXT', 'tokenCount': 34}]",
+              "serviceTier": "standard",
+              "totalTokenCount": 54
+            },
+            "measurement_state": "NOT_EXPOSED",
+            "metrics": {},
+            "observed_at": "2026-12-08T00:49:41.872261+00:00",
+            "provider": "gemini",
+            "resources": {}
+          },
+          "credential_env": "GEMINI_API_KEY_01",
+          "error_class": null,
+          "error_detail": null,
+          "health_status": "HEALTHY",
+          "latency_degraded": false,
+          "latency_ms": 955.027,
+          "observed_at": "2026-12-08T00:49:41.872396+00:00",
+          "probe_role": "scheduled_probe",
+          "provider": "gemini",
+          "quality_status": "PASS",
+          "requested_model": "gemini-3.1-flash-lite",
+          "response_valid": true
         }
       ],
       "last_action": "MAINTAIN",
@@ -4191,7 +4205,7 @@
         },
         "measurement_state": "NOT_EXPOSED",
         "metrics": {},
-        "observed_at": "2026-12-07T05:11:57.979851+00:00",
+        "observed_at": "2026-12-08T00:49:41.872261+00:00",
         "provider": "gemini",
         "resources": {}
       },
@@ -4212,7 +4226,7 @@
           },
           "measurement_state": "NOT_EXPOSED",
           "metrics": {},
-          "observed_at": "2026-12-07T05:11:57.979851+00:00",
+          "observed_at": "2026-12-08T00:49:41.872261+00:00",
           "provider": "gemini",
           "resources": {}
         },
@@ -4221,16 +4235,15 @@
         "error_detail": null,
         "health_status": "HEALTHY",
         "latency_degraded": false,
-        "latency_ms": 448.637,
-        "observed_at": "2026-12-07T05:11:57.979942+00:00",
-        "probe_role": "failover_probe",
+        "latency_ms": 955.027,
+        "observed_at": "2026-12-08T00:49:41.872396+00:00",
+        "probe_role": "scheduled_probe",
         "provider": "gemini",
         "quality_status": "PASS",
         "requested_model": "gemini-3.1-flash-lite",
         "response_valid": true
       },
       "latency_ms": [
-        921.605,
         2273.005,
         938.019,
         802.167,
@@ -4253,7 +4266,8 @@
         553.947,
         5162.715,
         639.261,
-        448.637
+        448.637,
+        955.027
       ],
       "namespace": "ai-heart",
       "provider": "gemini",
@@ -9480,5 +9494,5 @@
       "requested_model": "mistral-small-latest"
     }
   },
-  "updated_at": "2026-12-07T18:05:21.741376+00:00"
+  "updated_at": "2026-12-08T00:49:41.872406+00:00"
 }
