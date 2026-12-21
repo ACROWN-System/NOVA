@@ -365,6 +365,7 @@ class GitHubSourceAdapterTests(unittest.TestCase):
                 [review_comment()], {}
             ),
         }
+        routes[("/repos/ACROWN-System/NOVA/issues", 1)].items[1]["title"] = "distinctiveparentquery"
         adapter = self.make_adapter(routes)
         with SQLiteKnowledgeStore() as store:
             result = ingest_from_adapter(adapter, store)
@@ -372,7 +373,7 @@ class GitHubSourceAdapterTests(unittest.TestCase):
             access = AccessContext(frozenset({"owner:private"}))
             parent = store.find_latest_source_record("github", "issue:2", access)
             self.assertIsNotNone(parent)
-            hits = store.search("Record 2", access, limit=5, relation_slots=4)
+            hits = store.search("distinctiveparentquery", access, limit=5, relation_slots=4)
             identifiers = {hit.record.source_id for hit in hits}
             self.assertIn("issue:2", identifiers)
             self.assertIn("issue-comment:102", identifiers)
