@@ -334,19 +334,50 @@ class GitHubSourceAdapter:
         self._pending_relations: list[tuple[str, str, str, str]] = []
         self._scan_ingested_at: str | None = None
 
-    def _validated_next(self, url: str, expected_path: str) -> str:
+    def _validated_next(self, url: str, expected_path: str, current_url: str) -> str:
         parsed = urlparse(url)
+        suffix = expected_path[len(self.repository_path) + 1 :]
+        canonical_repo_path = re.fullmatch(
+            rf"/repositories/[0-9]+/{re.escape(suffix)}",
+            parsed.path,
+        )
         if (
             parsed.scheme != "https"
             or parsed.hostname != "api.github.com"
             or parsed.port not in (None, 443)
-            or parsed.path != expected_path
+            or (parsed.path != expected_path and canonical_repo_path is None)
             or parsed.username is not None
             or parsed.password is not None
             or parsed.fragment
         ):
             raise ValueError("GitHub pagination link escaped the configured repository endpoint.")
-        return url
+
+        try:
+            current_query = parse_qs(urlparse(current_url).query, keep_blank_values=True, strict_parsing=True)
+            next_query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+        except ValueError as exc:
+            raise ValueError("GitHub pagination link contains an invalid query.") from exc
+        if any(len(values) != 1 for values in (*current_query.values(), *next_query.values())):
+            raise ValueError("GitHub pagination link contains duplicate query parameters.")
+
+        current_params = {key: values[0] for key, values in current_query.items()}
+        next_params = {key: values[0] for key, values in next_query.items()}
+        current_page = current_params.pop("page", "1")
+        next_page = next_params.pop("page", None)
+        try:
+            expected_page = int(current_page) + 1
+        except ValueError as exc:
+            raise ValueError("GitHub pagination state has an invalid page number.") from exc
+        if not next_page or not next_page.isdigit() or int(next_page) != expected_page:
+            raise ValueError("GitHub pagination link does not identify the next sequential page.")
+        if next_params != current_params:
+            raise ValueError("GitHub pagination link changed the configured query scope.")
+
+        # GitHub sometimes emits /repositories/{numeric_id}/... in Link
+        # headers. Ignore that path after validating its shape; rebuild the URL
+        # against the owner/repository path fixed by this adapter.
+        next_params["page"] = next_page
+        return f"{API_BASE}{expected_path}?{urlencode(next_params)}"
 
     def _fetch_stream(
         self,
@@ -362,7 +393,7 @@ class GitHubSourceAdapter:
             next_url = _parse_next_link(response.headers.get("link") or response.headers.get("Link"))
             if not next_url:
                 return items, True
-            url = self._validated_next(urljoin(API_BASE, next_url), expected_path)
+            url = self._validated_next(urljoin(API_BASE, next_url), expected_path, url)
         return items, False
 
     def _query_since(self, watermark: str | None) -> str | None:
