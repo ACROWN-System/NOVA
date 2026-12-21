@@ -295,3 +295,19 @@ The current PR head `8eb80cd6665740f21ffc5806affa89ea3fec8367` passed [GitHub Ac
 The manifest is `NOVA/knowledge_intelligence/slack-app-manifest.yaml`. It is a reusable app configuration, not a created or installed Slack app. Its four user scopes are `im:read`, `mpim:read`, `im:history`, and `mpim:history`. The user still has to create/install it in the intended Slack workspace and approve these user scopes. The platform-level user token can access DMs the authorising member belongs to; NOVA's own importer then limits local reading to the exact conversation IDs supplied.
 
 No Slack token was created, stored or used. No Slack messages or DMs were imported. PR #184 remains open/draft/unmerged and no deployment or paid service was activated.
+
+
+## Retention-test clock-independence correction — 2026-12-21
+
+The prior qualification run `50823335910` reported one failure in `test_repeated_ingest_can_shorten_but_never_extend_expiry`. The test's final expiry timestamp (`2026-12-21T13:00:00Z`) was already in the past when the test executed. The store correctly hid the expired record, so the test was measuring wall-clock expiry rather than only the intended monotonic-expiry update rule.
+
+The fixture now uses three fixed future timestamps in 2099, with the same ordering (initial expiry, later attempted extension, earlier attempted shortening). This keeps the record live throughout the test while preserving the assertion that re-ingestion may shorten but never extend its TTL. **No production retention code was changed.**
+
+The corrected PR head `3c0df6cbc990621d4e913ef2e4d8363fa281dd39` passed [GitHub Actions run 50826085616](https://github.com/ACROWN-System/NOVA/actions/runs/50826085616):
+
+- Python compilation: **passed**.
+- Complete NOVA unit suite: **439 tests passed**.
+- Real Windows DPAPI integration on `windows-latest`: **2 tests passed**.
+- Bounded live public GitHub source smoke: **394 records**, **210 relationships**, two pages per stream, **zero remote write operations**. The scan is intentionally bounded and reports `complete_first_page_scan=false`; no complete-repository crawl is claimed.
+
+This correction is test-only and does not change provider permissions, production code, local retention defaults, or external-source behavior. PR #184 remains open, draft and unmerged; no deployment or paid resource was activated.
