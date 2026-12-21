@@ -1,0 +1,556 @@
+"""Read-only, incremental GitHub REST source adapter for NOVA knowledge records.
+
+The adapter reads repository issues (including PR summaries), issue discussion
+comments, and inline PR review comments. It never writes to GitHub. Original
+text is retained only as a bounded excerpt; source URLs and hashes preserve
+traceability to the complete source.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import os
+import re
+from typing import Any, Iterable, Mapping, Protocol
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlencode, urljoin, urlparse
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from .records import KnowledgeRecord
+
+
+API_BASE = "https://api.github.com"
+API_VERSION = "2026-03-10"
+CHECKPOINT_SCHEMA = 1
+_LINK_RE = re.compile(r'<([^>]+)>\s*;\s*rel="([^"]+)"', re.IGNORECASE)
+_REPO_PART_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
+_ISSUE_API_PATH_RE = re.compile(r"^/repos/([^/]+)/([^/]+)/issues/([0-9]+)$", re.IGNORECASE)
+_PULL_API_PATH_RE = re.compile(r"^/repos/([^/]+)/([^/]+)/pulls/([0-9]+)$", re.IGNORECASE)
+_LABEL_RE = re.compile(r"[^a-z0-9]+")
+
+
+class GitHubAPIError(RuntimeError):
+    """Sanitized GitHub API failure. Response bodies and credentials are not retained."""
+
+    def __init__(
+        self,
+        status: int,
+        *,
+        retry_after: str | None = None,
+        rate_limit_reset: str | None = None,
+    ) -> None:
+        self.status = status
+        self.retry_after = retry_after
+        self.rate_limit_reset = rate_limit_reset
+        detail = f"GitHub REST API returned HTTP {status}."
+        if retry_after:
+            detail += " Respect the Retry-After header before retrying."
+        elif rate_limit_reset:
+            detail += " Respect the X-RateLimit-Reset time before retrying."
+        elif status in (403, 429):
+            detail += " Stop requests and inspect rate-limit or permission state; the adapter does not retry automatically."
+        super().__init__(detail)
+
+
+@dataclass(frozen=True)
+class GitHubPage:
+    items: list[dict[str, Any]]
+    headers: Mapping[str, str]
+
+
+class GitHubTransport(Protocol):
+    def get(self, url: str) -> GitHubPage:
+        """Perform one authorized, read-only GET against api.github.com."""
+        ...
+
+
+class _SameHostRedirectHandler(HTTPRedirectHandler):
+    """Permit GitHub API redirects only when the destination remains on api.github.com."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parsed = urlparse(newurl)
+        if parsed.scheme != "https" or parsed.hostname != "api.github.com":
+            raise HTTPError(req.full_url, code, "Blocked non-GitHub API redirect", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class UrllibGitHubTransport:
+    """Small standard-library GET client; token is supplied by the caller."""
+
+    def __init__(self, token: str | None = None, timeout_seconds: float = 20.0) -> None:
+        if token is not None and (not isinstance(token, str) or not token.strip()):
+            raise ValueError("token must be None or a non-empty string.")
+        if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)) or timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be a positive number.")
+        self._token = token.strip() if token else None
+        self._timeout = float(timeout_seconds)
+        self._opener = build_opener(_SameHostRedirectHandler())
+
+    @classmethod
+    def from_environment(cls, timeout_seconds: float = 20.0) -> "UrllibGitHubTransport":
+        """Opt-in environment lookup; no token is read unless this method is called."""
+        token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+        return cls(token=token, timeout_seconds=timeout_seconds)
+
+    def get(self, url: str) -> GitHubPage:
+        parsed = urlparse(url)
+        if (
+            parsed.scheme != "https"
+            or parsed.hostname != "api.github.com"
+            or parsed.port not in (None, 443)
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.fragment
+        ):
+            raise ValueError("Only HTTPS api.github.com REST URLs are permitted.")
+
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": API_VERSION,
+            "User-Agent": "NOVA-Knowledge-Intelligence/1.0",
+        }
+        if self._token:
+            headers["Authorization"] = f"Bearer {self._token}"
+
+        request = Request(url, headers=headers, method="GET")
+        try:
+            with self._opener.open(request, timeout=self._timeout) as response:
+                raw = response.read()
+                response_headers = {key.lower(): value for key, value in response.headers.items()}
+        except HTTPError as exc:
+            response_headers = {key.lower(): value for key, value in (exc.headers.items() if exc.headers else [])}
+            raise GitHubAPIError(
+                exc.code,
+                retry_after=response_headers.get("retry-after"),
+                rate_limit_reset=response_headers.get("x-ratelimit-reset"),
+            ) from None
+        except URLError as exc:
+            # Do not expose a potentially credential-bearing URL or raw exception text.
+            raise RuntimeError(f"GitHub REST transport failed ({type(exc.reason).__name__}).") from None
+
+        try:
+            payload = json.loads(raw)
+        except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+            raise RuntimeError("GitHub REST API returned an invalid JSON response.") from None
+        if not isinstance(payload, list) or any(not isinstance(item, dict) for item in payload):
+            raise RuntimeError("GitHub REST API returned an unexpected response shape.")
+        return GitHubPage(items=payload, headers=response_headers)
+
+
+def _parse_iso(value: Any, field: str) -> datetime:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"GitHub source record is missing {field}.")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(f"GitHub source record has an invalid {field}.") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError(f"GitHub source record {field} must include a timezone.")
+    return parsed.astimezone(timezone.utc)
+
+
+def _iso(value: datetime) -> str:
+    return value.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _json_digest(value: Any) -> str:
+    encoded = json.dumps(value, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _body_fields(body: Any, *, stored_limit: int, excerpt_limit: int) -> dict[str, Any]:
+    if body is None:
+        body = ""
+    if not isinstance(body, str):
+        raise ValueError("GitHub source body must be text or null.")
+    digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
+    truncated = len(body) > stored_limit
+    excerpt = body[:excerpt_limit] if truncated else body
+    return {
+        "body_excerpt": excerpt,
+        "body_sha256": digest,
+        "body_char_count": len(body),
+        "body_truncated": truncated,
+    }
+
+
+def _actor_ref(user: Any) -> str | None:
+    if user is None:
+        return None
+    if not isinstance(user, dict):
+        raise ValueError("GitHub author field has an invalid shape.")
+    user_id = user.get("id")
+    if isinstance(user_id, int) and not isinstance(user_id, bool) and user_id > 0:
+        return f"github:user:{user_id}"
+    login = user.get("login")
+    if isinstance(login, str) and login.strip():
+        return f"github:login:{login.strip().casefold()}"
+    return None
+
+
+def _actor_login(user: Any) -> str | None:
+    if user is None:
+        return None
+    if not isinstance(user, dict):
+        raise ValueError("GitHub author field has an invalid shape.")
+    login = user.get("login")
+    return login.strip()[:100] if isinstance(login, str) and login.strip() else None
+
+
+def _label_tags(labels: Any) -> tuple[str, ...]:
+    if labels is None:
+        return ()
+    if not isinstance(labels, list):
+        raise ValueError("GitHub labels field has an invalid shape.")
+    result: list[str] = []
+    for item in labels:
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+            continue
+        slug = _LABEL_RE.sub("-", item["name"].strip().casefold()).strip("-")
+        if slug:
+            tag = f"label-{slug[:110]}"
+            if tag not in result:
+                result.append(tag)
+    return tuple(sorted(result))
+
+
+def _parse_checkpoint(checkpoint: str | None, repository: str) -> dict[str, str]:
+    if checkpoint is None:
+        return {}
+    if not isinstance(checkpoint, str) or not checkpoint.strip():
+        raise ValueError("checkpoint must be None or a non-empty JSON string.")
+    try:
+        payload = json.loads(checkpoint)
+    except (json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError("GitHub checkpoint is not valid JSON.") from exc
+    if (
+        not isinstance(payload, dict)
+        or payload.get("schema_version") != CHECKPOINT_SCHEMA
+        or payload.get("repository") != repository
+        or not isinstance(payload.get("streams"), dict)
+    ):
+        raise ValueError("GitHub checkpoint schema or repository does not match this adapter.")
+    streams: dict[str, str] = {}
+    allowed = {"issues", "issue_comments", "review_comments"}
+    for name, value in payload["streams"].items():
+        if name not in allowed:
+            raise ValueError("GitHub checkpoint contains an unknown stream.")
+        _parse_iso(value, f"checkpoint {name}")
+        streams[name] = _iso(_parse_iso(value, f"checkpoint {name}"))
+    return streams
+
+
+def _parse_next_link(header: str | None) -> str | None:
+    if not header:
+        return None
+    for url, relation in _LINK_RE.findall(header):
+        if relation.casefold() == "next":
+            return url
+    return None
+
+
+class GitHubSourceAdapter:
+    """Read-only repository adapter with independent incremental stream cursors.
+
+    Checkpoints are JSON strings with independent watermarks for issues,
+    discussion comments and inline review comments. A short overlap is applied
+    to reduce boundary misses; record identities make repeated reads idempotent.
+    If any stream hits its page cap, the checkpoint is not advanced.
+    """
+
+    source_platform = "github"
+
+    def __init__(
+        self,
+        repository_full_name: str,
+        *,
+        transport: GitHubTransport | None = None,
+        required_scopes: tuple[str, ...] = ("owner:private",),
+        domain: str = "software-development",
+        max_pages_per_stream: int = 20,
+        stored_body_limit: int = 5_000,
+        excerpt_limit: int = 1_200,
+        checkpoint_overlap_seconds: int = 300,
+        now_factory=None,
+    ) -> None:
+        if not isinstance(repository_full_name, str) or repository_full_name.count("/") != 1:
+            raise ValueError("repository_full_name must use owner/repository form.")
+        owner, repo = repository_full_name.split("/")
+        if not _REPO_PART_RE.fullmatch(owner) or not _REPO_PART_RE.fullmatch(repo):
+            raise ValueError("repository_full_name contains an invalid owner or repository.")
+        if not required_scopes or any(not isinstance(scope, str) or not scope.strip() for scope in required_scopes):
+            raise ValueError("required_scopes must contain at least one non-empty scope.")
+        if not isinstance(domain, str) or not _REPO_PART_RE.fullmatch(domain):
+            raise ValueError("domain must be a simple non-empty tag.")
+        if isinstance(max_pages_per_stream, bool) or not isinstance(max_pages_per_stream, int) or max_pages_per_stream < 1:
+            raise ValueError("max_pages_per_stream must be a positive integer.")
+        if isinstance(stored_body_limit, bool) or not isinstance(stored_body_limit, int) or stored_body_limit < 1:
+            raise ValueError("stored_body_limit must be a positive integer.")
+        if isinstance(excerpt_limit, bool) or not isinstance(excerpt_limit, int) or not 1 <= excerpt_limit <= stored_body_limit:
+            raise ValueError("excerpt_limit must be between 1 and stored_body_limit.")
+        if isinstance(checkpoint_overlap_seconds, bool) or not isinstance(checkpoint_overlap_seconds, int) or not 0 <= checkpoint_overlap_seconds <= 3600:
+            raise ValueError("checkpoint_overlap_seconds must be between 0 and 3600.")
+        self.owner = owner
+        self.repo = repo
+        self.repository_full_name = f"{owner}/{repo}"
+        self.repository_path = f"/repos/{owner}/{repo}"
+        self.transport = transport or UrllibGitHubTransport()
+        self.required_scopes = tuple(required_scopes)
+        self.domain = domain
+        self.max_pages_per_stream = max_pages_per_stream
+        self.stored_body_limit = stored_body_limit
+        self.excerpt_limit = excerpt_limit
+        self.checkpoint_overlap_seconds = checkpoint_overlap_seconds
+        self.now_factory = now_factory or (lambda: datetime.now(timezone.utc))
+        self.checkpoint_after: str | None = None
+        self.complete_scan = False
+
+    def _validated_next(self, url: str, expected_path: str) -> str:
+        parsed = urlparse(url)
+        if (
+            parsed.scheme != "https"
+            or parsed.hostname != "api.github.com"
+            or parsed.port not in (None, 443)
+            or parsed.path != expected_path
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.fragment
+        ):
+            raise ValueError("GitHub pagination link escaped the configured repository endpoint.")
+        return url
+
+    def _fetch_stream(
+        self,
+        endpoint: str,
+        params: Mapping[str, str],
+    ) -> tuple[list[dict[str, Any]], bool]:
+        expected_path = f"{self.repository_path}/{endpoint}"
+        url = f"{API_BASE}{expected_path}?{urlencode(params)}"
+        items: list[dict[str, Any]] = []
+        for page_number in range(self.max_pages_per_stream):
+            response = self.transport.get(url)
+            items.extend(response.items)
+            next_url = _parse_next_link(response.headers.get("link") or response.headers.get("Link"))
+            if not next_url:
+                return items, True
+            url = self._validated_next(urljoin(API_BASE, next_url), expected_path)
+        return items, False
+
+    def _stream_params(self, since: str | None, *, issues: bool = False) -> dict[str, str]:
+        params = {
+            "per_page": "100",
+            "sort": "updated",
+            "direction": "asc",
+        }
+        if issues:
+            params["state"] = "all"
+        if since:
+            params["since"] = since
+        return params
+
+    def _issue_record(self, item: dict[str, Any]) -> KnowledgeRecord:
+        number = item.get("number")
+        if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+            raise ValueError("GitHub issue has an invalid number.")
+        updated = _parse_iso(item.get("updated_at"), "updated_at")
+        created = _parse_iso(item.get("created_at"), "created_at")
+        is_pull = isinstance(item.get("pull_request"), dict)
+        labels = _label_tags(item.get("labels"))
+        body = _body_fields(
+            item.get("body"),
+            stored_limit=self.stored_body_limit,
+            excerpt_limit=self.excerpt_limit,
+        )
+        title = item.get("title")
+        if not isinstance(title, str):
+            raise ValueError("GitHub issue has an invalid title.")
+        user = item.get("user")
+        source_uri = f"https://github.com/{self.repository_full_name}/{'pull' if is_pull else 'issues'}/{number}"
+        stable_payload = {
+            "title": title[:300],
+            "state": item.get("state") if isinstance(item.get("state"), str) else "unknown",
+            "is_pull_request": is_pull,
+            "draft": bool(item.get("draft", False)),
+            "labels": list(labels),
+            **body,
+        }
+        revision = f"{_iso(updated)}#{_json_digest({**stable_payload, 'author': _actor_ref(user)})[:16]}"
+        record_id = f"github:{self.repository_full_name}:issue:{number}:rev:{revision}"
+        payload = {
+            "source_type": "pull_request" if is_pull else "issue",
+            "number": number,
+            "title": title[:300],
+            "state": stable_payload["state"],
+            "is_pull_request": is_pull,
+            "draft": stable_payload["draft"],
+            "labels": list(labels),
+            "author_login": _actor_login(user),
+            "created_at": _iso(created),
+            "updated_at": _iso(updated),
+            **body,
+        }
+        return KnowledgeRecord(
+            record_id=record_id,
+            kind="issue",
+            status="proposal" if is_pull else "attributed_claim",
+            source_platform=self.source_platform,
+            source_id=f"issue:{number}",
+            source_uri=source_uri,
+            source_revision=revision,
+            observed_at=_iso(updated),
+            ingested_at=_iso(self.now_factory()),
+            actor_ref=_actor_ref(user),
+            domains=(self.domain,),
+            projects=(self.repository_full_name,),
+            concepts=labels,
+            required_scopes=self.required_scopes,
+            payload=payload,
+            evidence_refs=(source_uri,),
+        )
+
+    def _issue_number(self, issue_url: Any) -> int:
+        if not isinstance(issue_url, str):
+            raise ValueError("GitHub comment has no issue URL.")
+        parsed = urlparse(issue_url)
+        match = _ISSUE_API_PATH_RE.fullmatch(parsed.path)
+        if (
+            parsed.scheme != "https"
+            or parsed.hostname != "api.github.com"
+            or not match
+            or match.group(1).casefold() != self.owner.casefold()
+            or match.group(2).casefold() != self.repo.casefold()
+        ):
+            raise ValueError("GitHub comment references an issue outside the configured repository.")
+        return int(match.group(3))
+
+    def _pull_number(self, pull_url: Any) -> int:
+        if not isinstance(pull_url, str):
+            raise ValueError("GitHub review comment has no pull request URL.")
+        parsed = urlparse(pull_url)
+        match = _PULL_API_PATH_RE.fullmatch(parsed.path)
+        if (
+            parsed.scheme != "https"
+            or parsed.hostname != "api.github.com"
+            or not match
+            or match.group(1).casefold() != self.owner.casefold()
+            or match.group(2).casefold() != self.repo.casefold()
+        ):
+            raise ValueError("GitHub review comment references a pull request outside the configured repository.")
+        return int(match.group(3))
+
+    def _comment_record(self, item: dict[str, Any], *, review: bool) -> KnowledgeRecord:
+        comment_id = item.get("id")
+        if isinstance(comment_id, bool) or not isinstance(comment_id, int) or comment_id < 1:
+            raise ValueError("GitHub comment has an invalid identifier.")
+        updated = _parse_iso(item.get("updated_at"), "updated_at")
+        created = _parse_iso(item.get("created_at"), "created_at")
+        user = item.get("user")
+        body = _body_fields(
+            item.get("body"),
+            stored_limit=self.stored_body_limit,
+            excerpt_limit=self.excerpt_limit,
+        )
+        if review:
+            pull_number = self._pull_number(item.get("pull_request_url"))
+            source_uri = f"https://github.com/{self.repository_full_name}/pull/{pull_number}#discussion_r{comment_id}"
+            comment_kind = "pull_request_review_comment"
+            source_id = f"review-comment:{comment_id}"
+            extra = {
+                "pull_request_number": pull_number,
+                "file_path": item.get("path") if isinstance(item.get("path"), str) else None,
+                "line": item.get("line") if isinstance(item.get("line"), int) else None,
+                "in_reply_to_id": item.get("in_reply_to_id") if isinstance(item.get("in_reply_to_id"), int) else None,
+            }
+        else:
+            issue_number = self._issue_number(item.get("issue_url"))
+            is_pull = isinstance(item.get("issue_url"), str) and "/pulls/" in item.get("issue_url", "")
+            source_uri = f"https://github.com/{self.repository_full_name}/{'pull' if is_pull else 'issues'}/{issue_number}#issuecomment-{comment_id}"
+            comment_kind = "issue_comment"
+            source_id = f"issue-comment:{comment_id}"
+            extra = {"issue_number": issue_number, "on_pull_request": is_pull}
+
+        stable_payload = {"comment_kind": comment_kind, **body, **extra}
+        revision = f"{_iso(updated)}#{_json_digest({**stable_payload, 'author': _actor_ref(user)})[:16]}"
+        record_id = f"github:{self.repository_full_name}:{source_id}:rev:{revision}"
+        payload = {
+            **stable_payload,
+            "author_login": _actor_login(user),
+            "created_at": _iso(created),
+            "updated_at": _iso(updated),
+            "author_association": item.get("author_association") if isinstance(item.get("author_association"), str) else None,
+        }
+        return KnowledgeRecord(
+            record_id=record_id,
+            kind="contribution",
+            status="attributed_claim",
+            source_platform=self.source_platform,
+            source_id=source_id,
+            source_uri=source_uri,
+            source_revision=revision,
+            observed_at=_iso(updated),
+            ingested_at=_iso(self.now_factory()),
+            actor_ref=_actor_ref(user),
+            domains=(self.domain,),
+            projects=(self.repository_full_name,),
+            concepts=("pull-request-review" if review else "repository-discussion",),
+            required_scopes=self.required_scopes,
+            payload=payload,
+            evidence_refs=(source_uri,),
+        )
+
+    def iter_records(self, checkpoint: str | None = None) -> Iterable[KnowledgeRecord]:
+        prior = _parse_checkpoint(checkpoint, self.repository_full_name)
+        next_streams = dict(prior)
+        self.complete_scan = False
+        self.checkpoint_after = checkpoint
+        streams = (
+            ("issues", "issues", self._stream_params(prior.get("issues"), issues=True)),
+            ("issue_comments", "issues/comments", self._stream_params(prior.get("issue_comments"))),
+            ("review_comments", "pulls/comments", self._stream_params(prior.get("review_comments"))),
+        )
+        all_complete = True
+        for stream_name, endpoint, params in streams:
+            items, complete = self._fetch_stream(endpoint, params)
+            if not complete:
+                all_complete = False
+            max_updated: datetime | None = None
+            for item in items:
+                updated = _parse_iso(item.get("updated_at"), "updated_at")
+                if max_updated is None or updated > max_updated:
+                    max_updated = updated
+                if stream_name == "issues":
+                    yield self._issue_record(item)
+                elif stream_name == "issue_comments":
+                    yield self._comment_record(item, review=False)
+                else:
+                    yield self._comment_record(item, review=True)
+
+            if complete and max_updated is not None:
+                candidate = max_updated - timedelta(seconds=self.checkpoint_overlap_seconds)
+                previous = _parse_iso(prior[stream_name], f"checkpoint {stream_name}") if stream_name in prior else None
+                if previous is None or candidate > previous:
+                    next_streams[stream_name] = _iso(candidate)
+
+        self.complete_scan = all_complete
+        if all_complete:
+            self.checkpoint_after = json.dumps(
+                {
+                    "schema_version": CHECKPOINT_SCHEMA,
+                    "repository": self.repository_full_name,
+                    "streams": next_streams,
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+
+
+__all__ = [
+    "GitHubAPIError",
+    "GitHubPage",
+    "GitHubSourceAdapter",
+    "GitHubTransport",
+    "UrllibGitHubTransport",
+]
