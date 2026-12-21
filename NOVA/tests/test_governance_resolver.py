@@ -47,6 +47,7 @@ class GovernanceResolverTests(unittest.TestCase):
         self.verifier = TestOnlySignatureVerifier()
         self.keys = (
             TrustedGovernanceKey("key:root", "principal:root", "root", b"R" * 32),
+            TrustedGovernanceKey("key:root-two", "principal:root-two", "root", b"S" * 32),
             TrustedGovernanceKey("key:a", "principal:a", "approver", b"A" * 32),
             TrustedGovernanceKey("key:b", "principal:b", "approver", b"B" * 32),
             TrustedGovernanceKey("key:c", "principal:c", "approver", b"C" * 32),
@@ -61,11 +62,17 @@ class GovernanceResolverTests(unittest.TestCase):
             minimum_approvals=2,
             issued_at=NOW - timedelta(hours=1),
             expires_at=NOW + timedelta(days=10),
-            root_key_id="key:root",
-            signature=b"0" * 64,
+            root_signatures=(
+                ApprovalSignature("principal:root", "key:root", b"0" * 64),
+                ApprovalSignature("principal:root-two", "key:root-two", b"0" * 64),
+            ),
         )
-        self.mandate = replace(mandate, signature=self.verifier.sign(
-            self.keys[0].public_key, mandate.signing_bytes()
+        message = mandate.signing_bytes()
+        self.mandate = replace(mandate, root_signatures=(
+            ApprovalSignature("principal:root", "key:root",
+                              self.verifier.sign(self.keys[0].public_key, message)),
+            ApprovalSignature("principal:root-two", "key:root-two",
+                              self.verifier.sign(self.keys[1].public_key, message)),
         ))
         decision = ApprovalDecision(
             decision_ref=self.rule.approval_ref,
@@ -134,9 +141,17 @@ class GovernanceResolverTests(unittest.TestCase):
 
     def test_quorum_must_meet_root_signed_minimum(self):
         mandate = replace(self.mandate, minimum_approvals=3)
-        # The test double re-signs the modified mandate as the root would.
-        mandate = replace(mandate, signature=self.verifier.sign(
-            self.keys[0].public_key, replace(mandate, signature=b"0" * 64).signing_bytes()
+        # The test double re-signs the modified mandate as both roots would.
+        unsigned = replace(mandate, root_signatures=(
+            ApprovalSignature("principal:root", "key:root", b"0" * 64),
+            ApprovalSignature("principal:root-two", "key:root-two", b"0" * 64),
+        ))
+        message = unsigned.signing_bytes()
+        mandate = replace(unsigned, root_signatures=(
+            ApprovalSignature("principal:root", "key:root",
+                              self.verifier.sign(self.keys[0].public_key, message)),
+            ApprovalSignature("principal:root-two", "key:root-two",
+                              self.verifier.sign(self.keys[1].public_key, message)),
         ))
         result = self.resolve(mandates=(mandate,))
         self.assertFalse(result.authorised)
@@ -144,8 +159,17 @@ class GovernanceResolverTests(unittest.TestCase):
 
     def test_ineligible_approver_is_rejected(self):
         mandate = replace(self.mandate, eligible_approvers=("principal:a", "principal:c"))
-        unsigned = replace(mandate, signature=b"0" * 64)
-        mandate = replace(unsigned, signature=self.verifier.sign(self.keys[0].public_key, unsigned.signing_bytes()))
+        unsigned = replace(mandate, root_signatures=(
+            ApprovalSignature("principal:root", "key:root", b"0" * 64),
+            ApprovalSignature("principal:root-two", "key:root-two", b"0" * 64),
+        ))
+        message = unsigned.signing_bytes()
+        mandate = replace(unsigned, root_signatures=(
+            ApprovalSignature("principal:root", "key:root",
+                              self.verifier.sign(self.keys[0].public_key, message)),
+            ApprovalSignature("principal:root-two", "key:root-two",
+                              self.verifier.sign(self.keys[1].public_key, message)),
+        ))
         result = self.resolve(mandates=(mandate,))
         self.assertFalse(result.authorised)
         self.assertIn("not an eligible", result.reason)
@@ -208,13 +232,21 @@ class GovernanceResolverTests(unittest.TestCase):
         revocation = GovernanceRevocation(
             target_ref=self.mandate.authority_ref,
             revoked_at=NOW - timedelta(minutes=1),
-            root_key_id="key:root",
             reason_ref="decision:governance:revoke:1",
-            signature=b"0" * 64,
+            signatures=(
+                ApprovalSignature("principal:root", "key:root", b"0" * 64),
+                ApprovalSignature("principal:root-two", "key:root-two", b"0" * 64),
+            ),
         )
+        message = revocation.signing_bytes()
         revocation = replace(
             revocation,
-            signature=self.verifier.sign(self.keys[0].public_key, revocation.signing_bytes()),
+            signatures=(
+                ApprovalSignature("principal:root", "key:root",
+                                  self.verifier.sign(self.keys[0].public_key, message)),
+                ApprovalSignature("principal:root-two", "key:root-two",
+                                  self.verifier.sign(self.keys[1].public_key, message)),
+            ),
         )
         result = self.resolve(revocations=(revocation,))
         self.assertFalse(result.authorised)
@@ -224,16 +256,18 @@ class GovernanceResolverTests(unittest.TestCase):
         revocation = GovernanceRevocation(
             target_ref="unrelated:ref",
             revoked_at=NOW,
-            root_key_id="key:root",
             reason_ref="decision:governance:revoke:2",
-            signature=b"X" * 64,
+            signatures=(
+                ApprovalSignature("principal:root", "key:root", b"X" * 64),
+                ApprovalSignature("principal:root-two", "key:root-two", b"X" * 64),
+            ),
         )
         result = self.resolve(revocations=(revocation,))
         self.assertFalse(result.authorised)
         self.assertIn("signature is invalid", result.reason)
 
     def test_only_pinned_root_keys_can_verify_mandates(self):
-        approvers_only = HSIANGovernanceResolver(self.keys[1:], self.verifier)
+        approvers_only = HSIANGovernanceResolver(self.keys[2:], self.verifier)
         result = approvers_only.resolve_rule(
             self.rule, (self.mandate,), (self.decision,), now=NOW
         )
@@ -242,7 +276,8 @@ class GovernanceResolverTests(unittest.TestCase):
 
     def test_trust_anchor_key_expiry_disables_its_authority(self):
         expired_root = replace(self.keys[0], expires_at=NOW - timedelta(seconds=1))
-        resolver = HSIANGovernanceResolver((expired_root, *self.keys[1:]), self.verifier)
+        expired_root_two = replace(self.keys[1], expires_at=NOW - timedelta(seconds=1))
+        resolver = HSIANGovernanceResolver((expired_root, expired_root_two, *self.keys[2:]), self.verifier)
         result = resolver.resolve_rule(self.rule, (self.mandate,), (self.decision,), now=NOW)
         self.assertFalse(result.authorised)
         self.assertIn("expired", result.reason)
