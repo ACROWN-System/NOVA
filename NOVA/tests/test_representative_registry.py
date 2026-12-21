@@ -226,7 +226,7 @@ class RepresentativeRegistryTests(unittest.TestCase):
     def test_supersession_requires_a_signed_root_revocation_and_approved_replacement(self):
         self.register()
         self.register(make_rule("rule-two", "hello again", "Hello again.", "decision-two"))
-        resolver, _, _, _ = governance_bundle(make_rule())
+        resolver, _, _, _, _ = governance_bundle(make_rule())
         revocation = signed_revocation("rule-one", "decision:supersede:one")
         self.registry.supersede(
             "rule-one", "rule-two", recorded_at=NOW,
