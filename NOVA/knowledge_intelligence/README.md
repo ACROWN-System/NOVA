@@ -111,13 +111,20 @@ A standard-library command is included for a deliberate local import:
 
     python -m NOVA.knowledge_intelligence.ingest_github --repository ACROWN-System/NOVA --database ./nova-knowledge.sqlite3 --checkpoint ./nova-github-checkpoint.json
 
+On Windows PowerShell, run from the repository root:
+
+    python -m NOVA.knowledge_intelligence.ingest_github --repository ACROWN-System/NOVA --database .\nova-knowledge.sqlite3 --checkpoint .\nova-github-checkpoint.json
+
+When the command reports complete_scan=false (exit status 2), run the same command again. It resumes from the saved page cursor without rereading the entire stream from page one. A zero exit status indicates all three streams completed their current scan.
+
 The command:
 - opens or creates a local SQLite database;
 - reads only the configured repository;
 - reads GITHUB_TOKEN or GH_TOKEN only through the explicit environment helper;
 - uses a separately saved per-stream checkpoint;
-- saves the new checkpoint atomically only after a complete scan;
-- leaves the previous checkpoint unchanged when a scan is incomplete or fails;
+- saves a complete checkpoint atomically after the final page of every stream;
+- when a stream hits its page cap, saves a safe continuation cursor but keeps that stream's old timestamp watermark;
+- leaves the previous checkpoint unchanged when a transport or parsing failure prevents a safe continuation;
 - prints counts and scan status, never source bodies or token values.
 
 For a public repository no token is required. For a private repository, configure a fine-grained read-only token in the process environment and remove it after use. Do not paste a token into a chat, issue, source file, shell history, or log. Keep the local SQLite file and checkpoint in a private location. The SQLite file is not encrypted by this package.
