@@ -166,13 +166,16 @@ def _body_fields(body: Any, *, stored_limit: int, excerpt_limit: int) -> dict[st
         body = ""
     if not isinstance(body, str):
         raise ValueError("GitHub source body must be text or null.")
-    digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
-    truncated = len(body) > stored_limit
-    excerpt = body[:excerpt_limit] if truncated else body
+    encoded = body.encode("utf-8")
+    digest = hashlib.sha256(encoded).hexdigest()
+    truncated = len(encoded) > stored_limit
+    excerpt_bytes = encoded[:excerpt_limit] if truncated else encoded
+    excerpt = excerpt_bytes.decode("utf-8", errors="ignore")
     return {
         "body_excerpt": excerpt,
         "body_sha256": digest,
         "body_char_count": len(body),
+        "body_byte_count": len(encoded),
         "body_truncated": truncated,
     }
 
@@ -287,10 +290,10 @@ class GitHubSourceAdapter:
             raise ValueError("domain must be a simple non-empty tag.")
         if isinstance(max_pages_per_stream, bool) or not isinstance(max_pages_per_stream, int) or max_pages_per_stream < 1:
             raise ValueError("max_pages_per_stream must be a positive integer.")
-        if isinstance(stored_body_limit, bool) or not isinstance(stored_body_limit, int) or stored_body_limit < 1:
-            raise ValueError("stored_body_limit must be a positive integer.")
+        if isinstance(stored_body_limit, bool) or not isinstance(stored_body_limit, int) or not 1 <= stored_body_limit <= 8192:
+            raise ValueError("stored_body_limit must be between 1 and 8192 UTF-8 bytes.")
         if isinstance(excerpt_limit, bool) or not isinstance(excerpt_limit, int) or not 1 <= excerpt_limit <= stored_body_limit:
-            raise ValueError("excerpt_limit must be between 1 and stored_body_limit.")
+            raise ValueError("excerpt_limit must be between 1 and stored_body_limit UTF-8 bytes.")
         if isinstance(checkpoint_overlap_seconds, bool) or not isinstance(checkpoint_overlap_seconds, int) or not 0 <= checkpoint_overlap_seconds <= 3600:
             raise ValueError("checkpoint_overlap_seconds must be between 0 and 3600.")
         self.owner = owner
@@ -358,6 +361,8 @@ class GitHubSourceAdapter:
         updated = _parse_iso(item.get("updated_at"), "updated_at")
         created = _parse_iso(item.get("created_at"), "created_at")
         is_pull = isinstance(item.get("pull_request"), dict)
+        if is_pull:
+            self._pull_numbers.add(number)
         labels = _label_tags(item.get("labels"))
         body = _body_fields(
             item.get("body"),
@@ -441,6 +446,25 @@ class GitHubSourceAdapter:
             raise ValueError("GitHub review comment references a pull request outside the configured repository.")
         return int(match.group(3))
 
+    def _validated_comment_uri(
+        self, value: Any, parent_number: int, comment_id: int, *, review: bool
+    ) -> str | None:
+        if not isinstance(value, str):
+            return None
+        parsed = urlparse(value)
+        if parsed.scheme != "https" or parsed.hostname != "github.com":
+            return None
+        expected_section = "pull" if review else "(?:issues|pull)"
+        expected_fragment = f"discussion_r{comment_id}" if review else f"issuecomment-{comment_id}"
+        expected_path = re.fullmatch(
+            rf"/{re.escape(self.owner)}/{re.escape(self.repo)}/{expected_section}/{parent_number}",
+            parsed.path,
+            flags=re.IGNORECASE,
+        )
+        if not expected_path or parsed.fragment != expected_fragment or parsed.query:
+            return None
+        return value
+
     def _comment_record(self, item: dict[str, Any], *, review: bool) -> KnowledgeRecord:
         comment_id = item.get("id")
         if isinstance(comment_id, bool) or not isinstance(comment_id, int) or comment_id < 1:
@@ -455,7 +479,9 @@ class GitHubSourceAdapter:
         )
         if review:
             pull_number = self._pull_number(item.get("pull_request_url"))
-            source_uri = f"https://github.com/{self.repository_full_name}/pull/{pull_number}#discussion_r{comment_id}"
+            source_uri = self._validated_comment_uri(
+                item.get("html_url"), pull_number, comment_id, review=True
+            ) or f"https://github.com/{self.repository_full_name}/pull/{pull_number}#discussion_r{comment_id}"
             comment_kind = "pull_request_review_comment"
             source_id = f"review-comment:{comment_id}"
             extra = {
@@ -466,8 +492,10 @@ class GitHubSourceAdapter:
             }
         else:
             issue_number = self._issue_number(item.get("issue_url"))
-            is_pull = isinstance(item.get("issue_url"), str) and "/pulls/" in item.get("issue_url", "")
-            source_uri = f"https://github.com/{self.repository_full_name}/{'pull' if is_pull else 'issues'}/{issue_number}#issuecomment-{comment_id}"
+            is_pull = issue_number in self._pull_numbers
+            source_uri = self._validated_comment_uri(
+                item.get("html_url"), issue_number, comment_id, review=False
+            ) or f"https://github.com/{self.repository_full_name}/{'pull' if is_pull else 'issues'}/{issue_number}#issuecomment-{comment_id}"
             comment_kind = "issue_comment"
             source_id = f"issue-comment:{comment_id}"
             extra = {"issue_number": issue_number, "on_pull_request": is_pull}
@@ -506,6 +534,7 @@ class GitHubSourceAdapter:
         next_streams = dict(prior)
         self.complete_scan = False
         self.checkpoint_after = checkpoint
+        self._pull_numbers: set[int] = set()
         streams = (
             ("issues", "issues", self._stream_params(prior.get("issues"), issues=True)),
             ("issue_comments", "issues/comments", self._stream_params(prior.get("issue_comments"))),
