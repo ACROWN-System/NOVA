@@ -18,6 +18,7 @@ _DOMAIN = b"NOVA-HSIAN-GOVERNANCE-V1\x00"
 _APPROVAL_SCOPE = "response_rule:approve"
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:@/+-]{0,159}$")
 _MAX_SIGNATURE_BYTES = 128
+MAX_STATUS_SNAPSHOT_SECONDS = 300
 
 
 class GovernanceResolutionError(PermissionError):
@@ -222,6 +223,7 @@ class ApprovalDecision:
     status: str
     issued_at: datetime
     expires_at: datetime
+    evidence_refs: tuple[str, ...]
     signatures: tuple[ApprovalSignature, ...]
 
     def __post_init__(self) -> None:
@@ -235,6 +237,9 @@ class ApprovalDecision:
         expires = _time(self.expires_at, "expires_at")
         if expires <= issued:
             raise ValueError("decision expires_at must be later than issued_at.")
+        evidence = tuple(sorted(set(_identifier(x, "evidence_ref") for x in self.evidence_refs)))
+        if not evidence:
+            raise ValueError("an approval decision must reference at least one evidence record.")
         signatures = tuple(self.signatures)
         if len(signatures) < 2 or any(not isinstance(x, ApprovalSignature) for x in signatures):
             raise ValueError("decision must contain at least two distinct approver signatures.")
@@ -244,6 +249,7 @@ class ApprovalDecision:
             raise ValueError("decision signatures must use distinct trusted keys.")
         object.__setattr__(self, "issued_at", issued)
         object.__setattr__(self, "expires_at", expires)
+        object.__setattr__(self, "evidence_refs", evidence)
         object.__setattr__(self, "signatures", signatures)
 
     def statement(self) -> dict:
@@ -254,6 +260,7 @@ class ApprovalDecision:
             "status": self.status,
             "issued_at": self.issued_at.isoformat(),
             "expires_at": self.expires_at.isoformat(),
+            "evidence_refs": list(self.evidence_refs),
         }
 
     def signing_bytes(self) -> bytes:
@@ -293,6 +300,73 @@ class GovernanceRevocation:
         return _signed_message("governance-revocation", self.statement())
 
 
+def governance_revocations_digest(revocations: Iterable[GovernanceRevocation]) -> str:
+    """Digest the complete canonical revocation set, including its signatures."""
+    records = []
+    for item in revocations:
+        if not isinstance(item, GovernanceRevocation):
+            raise ValueError("revocation bundle contains an invalid record.")
+        records.append({
+            "statement": item.statement(),
+            "signatures": [
+                {
+                    "principal_id": sig.principal_id,
+                    "key_id": sig.key_id,
+                    "signature_hex": sig.signature.hex(),
+                }
+                for sig in sorted(item.signatures, key=lambda value: (value.principal_id, value.key_id))
+            ],
+        })
+    records.sort(key=lambda value: (
+        value["statement"]["target_ref"],
+        value["statement"]["revoked_at"],
+        value["statement"]["reason_ref"],
+    ))
+    return hashlib.sha256(_canonical({"revocations": records})).hexdigest()
+
+
+@dataclass(frozen=True)
+class GovernanceStatusSnapshot:
+    """Short-lived, multi-root-signed assertion of a complete revocation set."""
+
+    snapshot_ref: str
+    issued_at: datetime
+    expires_at: datetime
+    revocations_digest: str
+    signatures: tuple[ApprovalSignature, ...]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "snapshot_ref", _identifier(self.snapshot_ref, "snapshot_ref"))
+        if not isinstance(self.revocations_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", self.revocations_digest):
+            raise ValueError("revocations_digest must be a lowercase SHA-256 hex digest.")
+        issued = _time(self.issued_at, "issued_at")
+        expires = _time(self.expires_at, "expires_at")
+        lifetime = (expires - issued).total_seconds()
+        if lifetime <= 0 or lifetime > MAX_STATUS_SNAPSHOT_SECONDS:
+            raise ValueError(f"status snapshot lifetime must be between 1 and {MAX_STATUS_SNAPSHOT_SECONDS} seconds.")
+        signatures = tuple(self.signatures)
+        if len(signatures) < 2 or any(not isinstance(x, ApprovalSignature) for x in signatures):
+            raise ValueError("status snapshot requires at least two distinct governance-root signatures.")
+        if len({x.principal_id for x in signatures}) != len(signatures):
+            raise ValueError("status snapshot signatures must come from distinct principals.")
+        if len({x.key_id for x in signatures}) != len(signatures):
+            raise ValueError("status snapshot signatures must use distinct trusted keys.")
+        object.__setattr__(self, "issued_at", issued)
+        object.__setattr__(self, "expires_at", expires)
+        object.__setattr__(self, "signatures", signatures)
+
+    def statement(self) -> dict:
+        return {
+            "snapshot_ref": self.snapshot_ref,
+            "issued_at": self.issued_at.isoformat(),
+            "expires_at": self.expires_at.isoformat(),
+            "revocations_digest": self.revocations_digest,
+        }
+
+    def signing_bytes(self) -> bytes:
+        return _signed_message("governance-status-snapshot", self.statement())
+
+
 @dataclass(frozen=True)
 class GovernanceResolution:
     authorised: bool
@@ -300,6 +374,7 @@ class GovernanceResolution:
     approval_ref: str | None = None
     approver_ids: tuple[str, ...] = ()
     scopes: tuple[str, ...] = ()
+    evidence_refs: tuple[str, ...] = ()
     reason: str = ""
 
 
@@ -343,6 +418,19 @@ class HSIANGovernanceResolver:
         if valid is not True:
             raise GovernanceResolutionError("governance signature is invalid.")
 
+    def _verify_status_snapshot(self, snapshot: GovernanceStatusSnapshot,
+                                revocations: Iterable[GovernanceRevocation],
+                                now: datetime) -> tuple[GovernanceRevocation, ...]:
+        if not isinstance(snapshot, GovernanceStatusSnapshot):
+            raise GovernanceResolutionError("a signed governance status snapshot is required.")
+        records = tuple(revocations)
+        if snapshot.revocations_digest != governance_revocations_digest(records):
+            raise GovernanceResolutionError("revocation bundle does not match the signed complete-status snapshot.")
+        if not snapshot.issued_at <= now < snapshot.expires_at:
+            raise GovernanceResolutionError("governance status snapshot is outside its short validity window.")
+        self._verify_root_quorum(snapshot.signatures, snapshot.signing_bytes(), now)
+        return records
+
     def _verify_revocations(self, revocations: Iterable[GovernanceRevocation], now: datetime) -> set[str]:
         revoked: set[str] = set()
         for item in revocations:
@@ -371,13 +459,23 @@ class HSIANGovernanceResolver:
             keys.add(item.key_id)
         return tuple(sorted(principals))
 
-    def verify_revocation(self, revocation: GovernanceRevocation, *, now: datetime) -> bool:
-        """Verify a multi-root-signed revocation before a registry lifecycle change."""
+    def verify_revocation(
+        self,
+        revocation: GovernanceRevocation,
+        *,
+        status_snapshot: GovernanceStatusSnapshot,
+        revocations: Iterable[GovernanceRevocation],
+        now: datetime,
+    ) -> bool:
+        """Verify that a revocation is root-signed and included in the current complete snapshot."""
         if not isinstance(revocation, GovernanceRevocation):
             raise GovernanceResolutionError("a signed GovernanceRevocation is required.")
         current = _time(now, "now")
-        self._verify_root_quorum(revocation.signatures, revocation.signing_bytes(), current)
-        if revocation.revoked_at > current:
+        records = self._verify_status_snapshot(status_snapshot, revocations, current)
+        if revocation not in records:
+            raise GovernanceResolutionError("revocation is absent from the signed complete-status snapshot.")
+        revoked = self._verify_revocations(records, current)
+        if revocation.target_ref not in revoked:
             raise GovernanceResolutionError("revocation is not yet effective.")
         return True
 
@@ -387,12 +485,14 @@ class HSIANGovernanceResolver:
         mandates: Iterable[AuthorityMandate],
         decisions: Iterable[ApprovalDecision],
         *,
+        status_snapshot: GovernanceStatusSnapshot,
         revocations: Iterable[GovernanceRevocation] = (),
         now: datetime,
     ) -> GovernanceResolution:
         """Return an authorised result only after every trust and quorum check."""
         try:
             current = _time(now, "now")
+            revocation_records = self._verify_status_snapshot(status_snapshot, revocations, current)
             mandate_matches = tuple(
                 item for item in mandates
                 if isinstance(item, AuthorityMandate) and item.authority_ref == rule.authority_ref
@@ -405,8 +505,8 @@ class HSIANGovernanceResolver:
                 raise GovernanceResolutionError("exactly one matching mandate and approval decision are required.")
             mandate = mandate_matches[0]
             decision = decision_matches[0]
-            revoked = self._verify_revocations(revocations, current)
-            if mandate.authority_ref in revoked or decision.decision_ref in revoked:
+            revoked = self._verify_revocations(revocation_records, current)
+            if rule.rule_id in revoked or mandate.authority_ref in revoked or decision.decision_ref in revoked:
                 raise GovernanceResolutionError("mandate or approval decision has been revoked.")
             self._verify_root_quorum(mandate.root_signatures, mandate.signing_bytes(), current)
             if not mandate.issued_at <= current < mandate.expires_at:
@@ -437,7 +537,8 @@ class HSIANGovernanceResolver:
                 approval_ref=decision.decision_ref,
                 approver_ids=tuple(sorted(verified_principals)),
                 scopes=mandate.scopes,
-                reason="Root-signed mandate and exact-rule collective approval verified.",
+                evidence_refs=decision.evidence_refs,
+                reason="Multi-root-signed mandate, current status snapshot, and exact-rule collective approval verified.",
             )
         except (GovernanceResolutionError, ValueError, TypeError, AttributeError) as exc:
             return GovernanceResolution(False, reason=str(exc) or "Governance resolution failed closed.")
@@ -450,8 +551,10 @@ __all__ = [
     "Ed25519SignatureVerifier",
     "GovernanceResolution",
     "GovernanceResolutionError",
+    "GovernanceStatusSnapshot",
     "GovernanceRevocation",
     "HSIANGovernanceResolver",
     "TrustedGovernanceKey",
+    "governance_revocations_digest",
     "response_rule_digest",
 ]
