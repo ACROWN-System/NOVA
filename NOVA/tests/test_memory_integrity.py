@@ -146,14 +146,14 @@ class SyntheticMemoryIntegrityTests(unittest.TestCase):
                 f"deleted-message-{trial}",
                 source_id,
                 actor_ref="slack:user-fixture",
-                payload={"text": f"SYNTHETIC-DELETE-MARKER-{trial}"},
+                payload={"text": f"DELETEONLYMARKERXYZ{trial}"},
                 platform="slack",
             )
             unrelated = memory_record(
                 f"unrelated-memory-{trial}",
                 f"independent-fact-{trial}",
                 actor_ref="principal:user-alpha",
-                payload={"text": f"SYNTHETIC-UNRELATED-FACT-{trial}"},
+                payload={"text": f"UNRELATEDFACTONLYXYZ{trial}"},
             )
             self.store.put_record(deleted)
             self.store.put_record(unrelated)
@@ -166,8 +166,8 @@ class SyntheticMemoryIntegrityTests(unittest.TestCase):
                 received_at="2026-12-21T11:00:01Z",
             )
             self.assertEqual(removed, 1)
-            self.assertFalse(self.store.search(f"SYNTHETIC-DELETE-MARKER-{trial}", self.alpha))
-            self.assertTrue(self.store.search(f"SYNTHETIC-UNRELATED-FACT-{trial}", self.alpha))
+            self.assertFalse(self.store.search(f"DELETEONLYMARKERXYZ{trial}", self.alpha))
+            self.assertTrue(self.store.search(f"UNRELATEDFACTONLYXYZ{trial}", self.alpha))
             self.assertFalse(self.store.put_record(deleted))
 
     def test_third_party_fact_preserves_speaker_and_subject_as_distinct_entities(self):
