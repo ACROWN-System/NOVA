@@ -54,7 +54,7 @@ class GovernanceResolverTests(unittest.TestCase):
             TrustedGovernanceKey("key:b", "principal:b", "approver", b"B" * 32),
             TrustedGovernanceKey("key:c", "principal:c", "approver", b"C" * 32),
         )
-        self.resolver = HSIANGovernanceResolver(self.keys, self.verifier, minimum_root_signatures=2)
+        self.resolver = HSIANGovernanceResolver(self.keys, self.verifier, expected_entity_ref="entity:hsian:collective", minimum_root_signatures=2)
         self.rule = make_rule()
         mandate = AuthorityMandate(
             authority_ref=self.rule.authority_ref,
@@ -320,7 +320,7 @@ class GovernanceResolverTests(unittest.TestCase):
         self.assertIn("outside its short validity window", result.reason)
 
     def test_only_pinned_root_keys_can_verify_mandates(self):
-        approvers_only = HSIANGovernanceResolver(self.keys[2:], self.verifier, minimum_root_signatures=2)
+        approvers_only = HSIANGovernanceResolver(self.keys[2:], self.verifier, expected_entity_ref="entity:hsian:collective", minimum_root_signatures=2)
         result = approvers_only.resolve_rule(
             self.rule, (self.mandate,), (self.decision,),
             status_snapshot=self.make_snapshot(), now=NOW
@@ -331,7 +331,7 @@ class GovernanceResolverTests(unittest.TestCase):
     def test_trust_anchor_key_expiry_disables_its_authority(self):
         expired_root = replace(self.keys[0], expires_at=NOW - timedelta(seconds=1))
         expired_root_two = replace(self.keys[1], expires_at=NOW - timedelta(seconds=1))
-        resolver = HSIANGovernanceResolver((expired_root, expired_root_two, *self.keys[2:]), self.verifier, minimum_root_signatures=2)
+        resolver = HSIANGovernanceResolver((expired_root, expired_root_two, *self.keys[2:]), self.verifier, expected_entity_ref="entity:hsian:collective", minimum_root_signatures=2)
         result = resolver.resolve_rule(
             self.rule, (self.mandate,), (self.decision,),
             status_snapshot=self.make_snapshot(), now=NOW
@@ -344,11 +344,40 @@ class GovernanceResolverTests(unittest.TestCase):
             "key:root-alias", "principal:root-two", "root", self.keys[0].public_key
         )
         with self.assertRaisesRegex(ValueError, "public keys must be unique"):
-            HSIANGovernanceResolver((*self.keys, duplicate), self.verifier, minimum_root_signatures=2)
+            HSIANGovernanceResolver((*self.keys, duplicate), self.verifier, expected_entity_ref="entity:hsian:collective", minimum_root_signatures=2)
+
+    def test_mandate_must_match_the_resolver_pinned_entity(self):
+        invalid = replace(self.mandate, entity_ref="entity:another-collective")
+        unsigned = replace(invalid, root_signatures=(
+            ApprovalSignature("principal:root", "key:root", b"0" * 64),
+            ApprovalSignature("principal:root-two", "key:root-two", b"0" * 64),
+        ))
+        message = unsigned.signing_bytes()
+        signed = replace(unsigned, root_signatures=(
+            ApprovalSignature("principal:root", "key:root",
+                              self.verifier.sign(self.keys[0].public_key, message)),
+            ApprovalSignature("principal:root-two", "key:root-two",
+                              self.verifier.sign(self.keys[1].public_key, message)),
+        ))
+        result = self.resolve(mandates=(signed,))
+        self.assertFalse(result.authorised)
+        self.assertIn("pinned HSIAN entity", result.reason)
+
+    def test_root_and_response_approver_roles_require_distinct_principals(self):
+        root_alias = TrustedGovernanceKey(
+            "key:a-root", "principal:a", "root", b"Z" * 32
+        )
+        with self.assertRaisesRegex(ValueError, "distinct principals"):
+            HSIANGovernanceResolver(
+                (*self.keys, root_alias),
+                self.verifier,
+                expected_entity_ref="entity:hsian:collective",
+                minimum_root_signatures=2,
+            )
 
     def test_trust_root_quorum_is_explicitly_configured_and_enforced(self):
         strict = HSIANGovernanceResolver(
-            self.keys, self.verifier, minimum_root_signatures=3
+            self.keys, self.verifier, expected_entity_ref="entity:hsian:collective", minimum_root_signatures=3
         )
         result = strict.resolve_rule(
             self.rule,
@@ -363,12 +392,12 @@ class GovernanceResolverTests(unittest.TestCase):
     def test_trust_root_quorum_cannot_be_weakened_below_two(self):
         with self.assertRaisesRegex(ValueError, "at least 2"):
             HSIANGovernanceResolver(
-                self.keys, self.verifier, minimum_root_signatures=1
+                self.keys, self.verifier, expected_entity_ref="entity:hsian:collective", minimum_root_signatures=1
             )
 
     def test_missing_verifier_is_rejected_at_construction(self):
         with self.assertRaises(TypeError):
-            HSIANGovernanceResolver(self.keys, None, minimum_root_signatures=2)
+            HSIANGovernanceResolver(self.keys, None, expected_entity_ref="entity:hsian:collective", minimum_root_signatures=2)
 
     def test_mandate_requires_at_least_two_eligible_approvers(self):
         with self.assertRaises(ValueError):
