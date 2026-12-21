@@ -353,6 +353,51 @@ class GitHubSourceAdapterTests(unittest.TestCase):
         self.assertIsInstance(result.checkpoint_after, str)
         self.assertEqual(result.inserted, 1)
 
+    def test_ingestion_links_issue_and_review_comments_into_the_knowledge_graph(self):
+        routes = {
+            ("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage(
+                [issue(1), issue(2, is_pull=True)], {}
+            ),
+            ("/repos/ACROWN-System/NOVA/issues/comments", 1): GitHubPage(
+                [issue_comment(101, 1), issue_comment(102, 2, is_pull=True)], {}
+            ),
+            ("/repos/ACROWN-System/NOVA/pulls/comments", 1): GitHubPage(
+                [review_comment()], {}
+            ),
+        }
+        adapter = self.make_adapter(routes)
+        with SQLiteKnowledgeStore() as store:
+            result = ingest_from_adapter(adapter, store)
+            self.assertEqual(result.relations_inserted, 3)
+            access = AccessContext(frozenset({"owner:private"}))
+            parent = store.find_latest_source_record("github", "issue:2", access)
+            self.assertIsNotNone(parent)
+            hits = store.search("Record 2", access, limit=5, relation_slots=4)
+            identifiers = {hit.record.source_id for hit in hits}
+            self.assertIn("issue:2", identifiers)
+            self.assertIn("issue-comment:102", identifiers)
+            self.assertIn("review-comment:201", identifiers)
+            related = [hit for hit in hits if hit.methods == ("graph_expansion",)]
+            self.assertTrue(related)
+            self.assertTrue(all(hit.relation_path == ("has_contribution",) for hit in related))
+
+    def test_incremental_comment_batch_links_to_previously_ingested_issue_revision(self):
+        with SQLiteKnowledgeStore() as store:
+            issue_adapter = self.make_adapter(
+                {("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage([issue(1)], {})}
+            )
+            ingest_from_adapter(issue_adapter, store)
+
+            comment_adapter = self.make_adapter(
+                {("/repos/ACROWN-System/NOVA/issues/comments", 1): GitHubPage([issue_comment(101, 1)], {})}
+            )
+            result = ingest_from_adapter(comment_adapter, store)
+
+            self.assertEqual(result.relations_inserted, 1)
+            access = AccessContext(frozenset({"owner:private"}))
+            hits = store.search("Record 1", access, limit=4, relation_slots=2)
+            self.assertIn("issue-comment:101", {hit.record.source_id for hit in hits})
+
     def test_records_are_private_by_default_and_preserve_source_attribution(self):
         adapter = self.make_adapter(
             {
