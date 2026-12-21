@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 import hashlib
 import json
 import re
@@ -99,7 +99,7 @@ def _timestamp(value: Any, field: str, *, optional: bool = False) -> str | None:
         raise ValueError(f"{field} must be an ISO-8601 timestamp.") from exc
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError(f"{field} must include a timezone offset.")
-    return parsed.isoformat()
+    return parsed.astimezone(timezone.utc).isoformat()
 
 
 def _freeze_json(value: Any) -> Any:
