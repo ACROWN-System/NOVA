@@ -55,7 +55,7 @@ def governance_for(rules, *, minimum_approvals=2, revocations=()):
         TrustedGovernanceKey("approver-b-key", "principal:b", "approver", b"B" * 32),
         TrustedGovernanceKey("approver-c-key", "principal:c", "approver", b"C" * 32),
     )
-    resolver = HSIANGovernanceResolver(keys, verifier, minimum_root_signatures=2)
+    resolver = HSIANGovernanceResolver(keys, verifier, expected_entity_ref="entity:hsian:collective", minimum_root_signatures=2)
     first = rules[0]
     mandate = AuthorityMandate(
         authority_ref=first.authority_ref,
