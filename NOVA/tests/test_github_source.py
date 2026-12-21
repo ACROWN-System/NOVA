@@ -370,7 +370,7 @@ class GitHubSourceAdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "escaped"):
             list(adapter.iter_records())
 
-    def test_page_cap_prevents_checkpoint_advancement(self):
+    def test_page_cap_returns_resume_cursor_without_advancing_watermark(self):
         checkpoint = json.dumps(
             {
                 "schema_version": 1,
@@ -652,7 +652,7 @@ class GitHubSourceAdapterTests(unittest.TestCase):
             list(adapter.iter_records())
         self.assertEqual(len(transport.requests), 1)
 
-    def test_adapter_ingestion_returns_checkpoint_only_after_complete_scan(self):
+    def test_adapter_ingestion_returns_complete_checkpoint_when_scan_finishes(self):
         adapter = self.make_adapter(
             {
                 ("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage([issue(1)], {}),
