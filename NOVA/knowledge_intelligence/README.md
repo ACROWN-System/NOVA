@@ -49,7 +49,7 @@ A checkpoint is a JSON string with independent high-water marks for:
 
 When both the source record and its comments are present in the local store, ingestion creates a provenance-bearing discussed_in relationship from each comment to its issue or pull request. Searches from the parent record can navigate to its contributions as has_contribution. Incremental comment-only batches can link to the latest already-ingested parent revision.
 
-The adapter follows GitHub's Link pagination headers, requests pages serially, applies a five-minute overlap to reduce timestamp-boundary misses, and stops rather than retrying automatically on rate-limit or permission errors. The default page cap is 20 pages per stream. If any stream is truncated by that cap, complete_scan is false and the caller must not advance its saved checkpoint. The connector does not install webhooks or schedule polling.
+The adapter follows GitHub's Link pagination headers, requests pages serially, and accepts the endpoint-supported page, after/before, and since cursor forms. It validates the host, repository endpoint shape, sequential page advancement or cursor advancement, and unchanged non-cursor filters. GitHub sometimes returns a numeric repository URL in Link headers; the adapter rebuilds that request against the configured owner/repository path instead of trusting the returned path. It applies a five-minute overlap to reduce timestamp-boundary misses and stops rather than retrying automatically on rate-limit or permission errors. The default page cap is 20 pages per stream. If any stream is truncated by that cap, complete_scan is false and the caller must not advance its saved checkpoint. The connector does not install webhooks or schedule polling.
 
 A private-repository fine-grained token should be read-only and limited to the repository. GitHub documents Issues: read for issue listing, and Issues: read or Pull requests: read for issue comments; inline review comments require Pull requests: read. Public repositories can be read without a token. Do not place token values in source files, logs, issue text, or the database. The environment helper is opt-in; the constructor never searches the environment automatically.
 
@@ -100,6 +100,7 @@ The sample uses a local persistent database path; the library does not create a 
 - add_embedding() accepts vectors supplied by an independently authorized provider or test fixture.
 - The local vector path scans stored vectors linearly.
 - Records are private by default; pass explicit scopes to access them.
+- Record payloads are recursively immutable after construction; serialization returns independent ordinary JSON copies.
 - Repeat ingestion of the same source revision is idempotent; the local ingestion timestamp is not part of the source-content fingerprint.
 - Original sources remain authoritative; do not replace them with compact records.
 - NKR1 is a compact data protocol, not a learned Neuralese language or a model hidden-state channel.
