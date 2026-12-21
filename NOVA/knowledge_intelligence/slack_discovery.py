@@ -87,7 +87,7 @@ def discover_direct_conversations(
     if cursor is not None:
         params["cursor"] = cursor
     page = transport.get("conversations.list", params)
-    channels = page.payload.get("channels")
+    channels = page.data.get("channels")
     if not isinstance(channels, list) or len(channels) > limit:
         raise ValueError("Slack conversation discovery returned an invalid channel list.")
 
