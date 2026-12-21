@@ -138,6 +138,7 @@ class GovernanceResolverTests(unittest.TestCase):
         self.assertEqual(result.approval_ref, self.rule.approval_ref)
         self.assertEqual(result.approver_ids, ("principal:a", "principal:b"))
         self.assertIn("response_rule:approve", result.scopes)
+        self.assertEqual(result.evidence_refs, ("evidence:hsian:response-policy:1",))
 
     def test_rule_text_or_trigger_change_invalidates_approval_digest(self):
         changed = make_rule(response_text="A different answer.")
@@ -294,6 +295,29 @@ class GovernanceResolverTests(unittest.TestCase):
         result = self.resolve(revocations=(revocation,), status_snapshot=snapshot)
         self.assertFalse(result.authorised)
         self.assertIn("signature is invalid", result.reason)
+
+    def test_revocation_bundle_must_match_signed_status_snapshot(self):
+        revocation = GovernanceRevocation(
+            target_ref=self.mandate.authority_ref,
+            revoked_at=NOW,
+            reason_ref="decision:governance:revoke:omission",
+            signatures=self.mandate.root_signatures,
+        )
+        snapshot = self.make_snapshot((revocation,))
+        result = self.resolve(revocations=(), status_snapshot=snapshot)
+        self.assertFalse(result.authorised)
+        self.assertIn("does not match", result.reason)
+
+    def test_expired_status_snapshot_fails_closed(self):
+        snapshot = self.make_snapshot()
+        stale = replace(
+            snapshot,
+            issued_at=NOW - timedelta(seconds=301),
+            expires_at=NOW - timedelta(seconds=1),
+        )
+        result = self.resolve(status_snapshot=stale)
+        self.assertFalse(result.authorised)
+        self.assertIn("outside its short validity window", result.reason)
 
     def test_only_pinned_root_keys_can_verify_mandates(self):
         approvers_only = HSIANGovernanceResolver(self.keys[2:], self.verifier)
