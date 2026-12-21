@@ -242,6 +242,44 @@ class GitHubSourceAdapterTests(unittest.TestCase):
         self.assertEqual(parse_qs(urlparse(requested[2]).query)["after"], ["opaque-cursor-2"])
         self.assertTrue(adapter.complete_scan)
 
+    def test_since_timestamp_cursor_advances_safely_between_pages(self):
+        first_next = (
+            "https://api.github.com/repositories/1324014526/issues"
+            "?state=all&sort=updated&direction=asc&per_page=100&since=2026-12-21T11%3A00%3A00Z"
+        )
+        second_next = (
+            "https://api.github.com/repositories/1324014526/issues"
+            "?state=all&sort=updated&direction=asc&per_page=100&since=2026-12-21T11%3A10%3A00Z"
+        )
+        routes = {
+            ("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage(
+                [issue(1)],
+                {"link": f'<{first_next}>; rel="next"'},
+            ),
+            ("/repos/ACROWN-System/NOVA/issues", 2): GitHubPage(
+                [issue(2)],
+                {"link": f'<{second_next}>; rel="next"'},
+            ),
+            ("/repos/ACROWN-System/NOVA/issues", 3): GitHubPage([issue(3)], {}),
+        }
+        transport = FakeTransport(routes)
+        adapter = self.make_adapter(routes, max_pages_per_stream=3)
+        adapter.transport = transport
+
+        records = list(adapter.iter_records())
+
+        self.assertEqual([r.payload["number"] for r in records if r.kind == "issue"], [1, 2, 3])
+        requested = [url for url in transport.requests if urlparse(url).path.endswith("/issues")]
+        self.assertEqual(
+            parse_qs(urlparse(requested[1]).query)["since"],
+            ["2026-12-21T11:00:00Z"],
+        )
+        self.assertEqual(
+            parse_qs(urlparse(requested[2]).query)["since"],
+            ["2026-12-21T11:10:00Z"],
+        )
+        self.assertTrue(adapter.complete_scan)
+
     def test_rejects_foreign_pagination_host_before_following_it(self):
         routes = {
             ("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage(
