@@ -28,7 +28,15 @@ class FakeTransport:
         self.requests.append(url)
         parsed = urlparse(url)
         params = parse_qs(parsed.query)
-        page = int(params.get("page", ["1"])[0])
+        if "page" in params:
+            page = int(params["page"][0])
+        elif "after" in params:
+            page = int(params["after"][0].rsplit("-", 1)[-1]) + 1
+        elif "since" in params:
+            cursor_time = datetime.fromisoformat(params["since"][0].replace("Z", "+00:00"))
+            page = cursor_time.minute // 10 + 2
+        else:
+            page = 1
         response = self.routes.get((parsed.path, page), GitHubPage([], {}))
         if isinstance(response, Exception):
             raise response
