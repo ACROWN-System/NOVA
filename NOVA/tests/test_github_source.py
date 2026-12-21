@@ -214,6 +214,44 @@ class GitHubSourceAdapterTests(unittest.TestCase):
         ))
         self.assertTrue(adapter.complete_scan)
 
+    def test_since_filter_is_preserved_when_next_link_uses_page_and_after(self):
+        checkpoint = json.dumps(
+            {
+                "schema_version": 1,
+                "repository": "ACROWN-System/NOVA",
+                "streams": {"issues": "2026-12-21T11:40:00Z"},
+            }
+        )
+        next_url = (
+            "https://api.github.com/repositories/1324014526/issues"
+            "?state=all&sort=updated&direction=asc&per_page=100&after=cursor-one&page=2"
+        )
+        routes = {
+            ("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage(
+                [issue(1, updated="2026-12-21T11:45:00Z")],
+                {"link": f'<{next_url}>; rel="next"'},
+            ),
+            ("/repos/ACROWN-System/NOVA/issues", 2): GitHubPage(
+                [issue(2, updated="2026-12-21T11:50:00Z")], {}
+            ),
+        }
+        transport = FakeTransport(routes)
+        adapter = self.make_adapter(routes)
+        adapter.transport = transport
+
+        list(adapter.iter_records(checkpoint))
+
+        issue_requests = [
+            url for url in transport.requests
+            if urlparse(url).path.endswith("/issues")
+        ]
+        self.assertEqual(
+            parse_qs(urlparse(issue_requests[1]).query)["since"],
+            ["2026-12-21T11:35:00Z"],
+        )
+        self.assertEqual(parse_qs(urlparse(issue_requests[1]).query)["after"], ["cursor-one"])
+        self.assertEqual(parse_qs(urlparse(issue_requests[1]).query)["page"], ["2"])
+
     def test_after_and_page_cursors_are_validated_and_preserved_together(self):
         first_next = (
             "https://api.github.com/repositories/1324014526/issues"
