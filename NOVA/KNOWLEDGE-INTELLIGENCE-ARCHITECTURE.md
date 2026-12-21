@@ -257,3 +257,11 @@ Collective assimilation is an intended outcome: relevant knowledge, capabilities
 Connector authorization distinguishes the platform's native/API scopes from NOVA's own enabled capabilities and exact resource allowlist. Manifests preserve native features alongside normalized capabilities. This permits Slack canvases/workflows, Discord guild/voice/interaction features, X posts/communities/spaces, GitHub review/CI features, and other platform-specific facilities to be added without forcing all connectors to implement the same feature set. Capability names are a contract, not a declaration that a particular provider API or commercial plan makes that capability available.
 
 The current code is a local policy model and manifest registry. It does not yet authenticate administrators, persist authoritative grants, store OAuth tokens, implement Slack/Discord/X connectors, encrypt a shared database, or establish production tenant isolation. External connector adapters and live platform permissions must be independently qualified before use.
+
+## 15. Portable profiles and external identity links
+
+Optional, subject-specific profiles are implemented in `profiles.py`. A profile can describe a human principal, SI, integrated entity, collective, organisation, developer, creator, community, project, or service. A profile type does not force every subject to provide the same fields. Each field carries its own required scopes; a public projection returns only fields for which the caller has every scope.
+
+The human operator's private contact profile and the institutional HSIAN profile are separate subjects. External-account links require a recorded proof method, audit reference, verification time, consent purposes, and revocation state. A verified account link establishes an identity association only; it does not confer permission to read DMs, files, or workspace history, which still requires ConnectorAuthorization and the relevant entity scopes.
+
+The profile and external-account models are local data contracts. They do not themselves perform OAuth verification, validate a cryptographic signature, or store authoritative revocation state. A trusted account-linking service must establish those facts before constructing records.

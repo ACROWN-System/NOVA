@@ -197,3 +197,8 @@ The Python resolver/manifest registry in this PR is a deterministic policy model
 | Multi-tenant encrypted persistent store and tenant isolation | Not implemented |
 
 The implementation is review-only. No additional platform scopes were requested, no Slack content was imported, no messages were sent, no external API credits were purchased, no service was deployed, and no paid infrastructure was activated.
+
+
+### Implementation status: portable profile contracts
+
+`SubjectProfile` keeps the profile subject explicit (human versus integrated HSIAN entity, for example), supports optional profile types such as personal, institutional, developer, creator, community, project and research, and applies visibility scopes independently to each field. `ExternalAccountLink` records the verified association and consent purpose, but intentionally contains no provider API scope or message-access permission. OAuth verification and proof validation must be performed by a trusted linking flow before this object is created.

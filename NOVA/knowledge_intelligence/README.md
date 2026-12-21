@@ -12,6 +12,7 @@ This package is the source-independent implementation of the Global Knowledge In
 - providers.py — model-neutral interface for future embedding providers; it makes no network calls.
 - federation.py — entity representations, directed relationships, explicit access grants, and entity-specific access contexts.
 - connectors.py — platform capability manifests, exact resource allowlists, provider-scope checks, NOVA operation gates, expiry, and confirmation controls.
+- profiles.py — optional human/entity profiles with per-field visibility and verified external-account link records.
 
 ## Read-only GitHub ingestion
 
