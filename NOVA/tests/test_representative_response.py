@@ -48,6 +48,7 @@ def governance_for(rules, *, minimum_approvals=2):
     verifier = TestOnlySignatureVerifier()
     keys = (
         TrustedGovernanceKey("root-key", "principal:root", "root", b"R" * 32),
+        TrustedGovernanceKey("root-two-key", "principal:root-two", "root", b"S" * 32),
         TrustedGovernanceKey("approver-a-key", "principal:a", "approver", b"A" * 32),
         TrustedGovernanceKey("approver-b-key", "principal:b", "approver", b"B" * 32),
         TrustedGovernanceKey("approver-c-key", "principal:c", "approver", b"C" * 32),
@@ -62,10 +63,16 @@ def governance_for(rules, *, minimum_approvals=2):
         minimum_approvals=minimum_approvals,
         issued_at=NOW - timedelta(days=1),
         expires_at=NOW + timedelta(days=30),
-        root_key_id="root-key",
-        signature=b"0" * 64,
+        root_signatures=(
+            ApprovalSignature("principal:root", "root-key", b"0" * 64),
+            ApprovalSignature("principal:root-two", "root-two-key", b"0" * 64),
+        ),
     )
-    mandate = replace(mandate, signature=verifier.sign(keys[0].public_key, mandate.signing_bytes()))
+    message = mandate.signing_bytes()
+    mandate = replace(mandate, root_signatures=(
+        ApprovalSignature("principal:root", "root-key", verifier.sign(keys[0].public_key, message)),
+        ApprovalSignature("principal:root-two", "root-two-key", verifier.sign(keys[1].public_key, message)),
+    ))
     decisions = []
     for index, item in enumerate(rules):
         decision = ApprovalDecision(
@@ -85,9 +92,9 @@ def governance_for(rules, *, minimum_approvals=2):
             decision,
             signatures=(
                 ApprovalSignature("principal:a", "approver-a-key",
-                                  verifier.sign(keys[1].public_key, message)),
-                ApprovalSignature("principal:b", "approver-b-key",
                                   verifier.sign(keys[2].public_key, message)),
+                ApprovalSignature("principal:b", "approver-b-key",
+                                  verifier.sign(keys[3].public_key, message)),
             ),
         )
         decisions.append(decision)
