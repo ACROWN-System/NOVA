@@ -265,3 +265,8 @@ Optional, subject-specific profiles are implemented in `profiles.py`. A profile 
 The human operator's private contact profile and the institutional HSIAN profile are separate subjects. External-account links require a recorded proof method, audit reference, verification time, consent purposes, and revocation state. A verified account link establishes an identity association only; it does not confer permission to read DMs, files, or workspace history, which still requires ConnectorAuthorization and the relevant entity scopes.
 
 The profile and external-account models are local data contracts. They do not themselves perform OAuth verification, validate a cryptographic signature, or store authoritative revocation state. A trusted account-linking service must establish those facts before constructing records.
+
+
+## 16. Qualification update — HSIAN federation, connectors, and profiles
+
+Commit `ea88daa0b16ae953019f235a6116a0e4a5f8a456` passed Python compilation and **336 unit tests** in PR CI run [50775374181](https://github.com/ACROWN-System/NOVA/actions/runs/50775374181). The isolated bounded public GitHub smoke test also passed: 394 records, 210 relationships, zero write operations, two pages per stream, and complete_scan=false by design. This confirms the deterministic federation, connector-manifest, and profile tests plus the existing bounded source test; it does not qualify live non-GitHub connectors.

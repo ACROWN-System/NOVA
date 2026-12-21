@@ -70,3 +70,18 @@ The latest complete CI qualification is [GitHub Actions run 50761496768](https:/
 - The tested revision includes resumable schema-2 checkpoints, legacy schema-1 checkpoint compatibility, checkpoint size/duplicate-key/cursor validation, indexed source metadata with SQLite backfill, and UTC-normalized record timestamps.
 
 This is a bounded integration qualification, not a full repository import or production certification. The live test used an ephemeral Actions token and ephemeral SQLite store; the user's own local CLI has not been run.
+
+
+## Federation, connector, and profile contract qualification
+
+The latest implementation revision was qualified in [GitHub Actions run 50775374181](https://github.com/ACROWN-System/NOVA/actions/runs/50775374181), on feature-branch commit `ea88daa0b16ae953019f235a6116a0e4a5f8a456`.
+
+- Python compilation passed.
+- Full NOVA test discovery: **336 tests passed**.
+- The isolated live public-GitHub read-only smoke job passed.
+- Live bounded ingestion: 394 records and 210 graph relationships.
+- GitHub write operations: zero.
+- The smoke job used two pages per stream and reported complete_scan=false intentionally.
+- New deterministic tests cover directed HSIAN entity relationships, entity-specific representation scopes, explicit and time-bounded grants, non-transitive access, connector provider-scope and NOVA-capability separation, exact resource allowlists, expiry/confirmation controls, field-level profile visibility, and external-account link revocation.
+
+This qualification tests the new local policy/data contracts and repeats the prior bounded GitHub read-only smoke test. It does **not** qualify a live Slack, Discord, X, Matrix, Mattermost, Zulip or other platform connector. No Slack conversation data was imported and no external write operation or paid API request was made.
