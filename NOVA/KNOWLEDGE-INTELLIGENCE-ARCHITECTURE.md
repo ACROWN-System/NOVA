@@ -153,8 +153,6 @@ The default access scope is owner:private even when the source repository itself
 
 Source text is not copied without limit. The adapter stores bodies up to 5,000 UTF-8 bytes; for longer bodies it retains at most a 1,200-byte excerpt, a SHA-256 digest and the source link. The record revision includes a digest of the source snapshot. The local ingestion timestamp is excluded from the source-content fingerprint so rereading unchanged material is idempotent.
 
-A manual GitHub Actions workflow, NOVA GitHub Knowledge Source Qualification, is included to run a bounded read-only check against a public repository after this PR is merged. It uses ephemeral runner storage, reports counts and scan status only, does not upload source records or the local database, and is not scheduled. It has not yet been dispatched.
-
 The adapter has now passed a bounded live PR-CI smoke test against the public NOVA repository. On commit 5aaf64e3c94e683a7a468703e4db6f8c95b1db9d, workflow run 50759211991 completed all 301 unit tests and imported 394 source records plus 210 graph relations from a maximum of two pages per stream using an ephemeral read-only Actions token, with zero GitHub write operations. The run explicitly reported complete_scan=false because the cap was reached; it does not prove complete history coverage. The full evidence and limitations are recorded in NOVA/knowledge_intelligence/QUALIFICATION-2026-12-21.md.
 
 The local CLI has not yet been run on a user's machine. A later commit isolates the live smoke step into a separate least-privilege job; that workflow-only hardening must pass CI independently before this live qualification is considered current for the branch head. It does not yet propagate source deletions or retention events into the local store. The current local SQLite file is not encrypted by this package, so this candidate must not be used as a durable archive for sensitive content until retention, deletion, local data protection, and recovery procedures are implemented and tested.
@@ -231,7 +229,6 @@ AstroCrown-Web's development/nova-context-memory-optimization/ remains the compl
 | Source-neutral ingestion interface | Implemented |
 | Read-only GitHub issue/PR and comment adapter | Mocked tests and bounded live public-source smoke passed; full scan not performed |
 | Local GitHub ingestion command and atomic checkpoints | Implemented; local execution not yet performed |
-| Manual public GitHub live-qualification workflow | Prepared; manual dispatch available after merge, not yet run |
 | Branch-specific live public-source CI smoke test | Passed, then passed again after least-privilege job isolation; 301 tests, 394 records, 210 relations, 0 writes |
 
 | GitHub comment-to-parent knowledge relationships | Implemented for existing parent records |
