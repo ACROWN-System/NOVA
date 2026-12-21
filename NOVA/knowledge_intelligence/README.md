@@ -124,8 +124,8 @@ For a public repository no token is required. For a private repository, configur
 
 The adapter does not yet propagate source deletions or retention events into the local store. Do not use it as a durable archive for sensitive content until a deletion/retention policy is implemented and tested.
 
-## Manual live qualification workflow
+## Live qualification evidence
 
-The repository also includes a manually dispatched GitHub Actions workflow, NOVA GitHub Knowledge Source Qualification. After this PR is merged, it can perform a bounded read-only qualification against a public repository (default: ACROWN-System/NOVA). It uses only the ephemeral runner filesystem, does not upload the local database or source records, and reports record/relation counts and scan completion. It is not scheduled and does not execute automatically. This separately dispatched workflow has not yet been run against a live repository.
+The PR CI includes a bounded, branch-specific read-only smoke test against the public NOVA repository. It runs only after the full deterministic test job succeeds, uses an ephemeral Actions token with read-only permissions, and uses temporary runner storage. It does not persist or upload the local database or source records.
 
-The PR CI's branch-specific live smoke test has run successfully against the public NOVA repository. See [the recorded qualification evidence](QUALIFICATION-2026-12-21.md): 301 unit tests passed; the live two-page-per-stream check ingested 394 records and 210 relationships with zero GitHub write operations. The scan was deliberately partial (complete_scan=false), so it is not evidence of a full repository import.
+See [the recorded qualification evidence](QUALIFICATION-2026-12-21.md): 301 unit tests passed; the live two-page-per-stream check ingested 394 records and 210 relationships with zero GitHub write operations. The scan was deliberately partial (complete_scan=false), so it is not evidence of a full repository import.
