@@ -371,7 +371,11 @@ class GitHubSourceAdapter:
         # ordinary filter and must not change. Otherwise an advancing ISO since
         # value is accepted as the endpoint's pagination cursor.
         if len(next_page_cursors) > 1:
-            raise ValueError("GitHub next-page link contains conflicting pagination cursors.")
+            raise ValueError(
+                "GitHub next-page link contains conflicting pagination cursor names: "
+                + ", ".join(sorted(next_page_cursors))
+                + "."
+            )
         if next_page_cursors:
             cursor_kind, cursor_value = next(iter(next_page_cursors.items()))
             pagination_keys = page_cursor_keys
