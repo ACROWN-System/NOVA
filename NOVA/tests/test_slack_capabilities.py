@@ -41,7 +41,7 @@ class SlackCapabilityManifestTests(unittest.TestCase):
         by_name = {item.name: item for item in self.manifest.capabilities}
         for name in (
             "messages.publish", "messages.update", "messages.delete",
-            "files.upload", "files.delete", "canvases.write", "canvases.delete",
+            "files.upload_external", "files.delete", "canvases.write", "canvases.delete",
             "lists.write", "lists.delete", "profiles.update.self",
             "channels.invite", "groups.invite",
         ):
