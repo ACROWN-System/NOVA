@@ -114,6 +114,7 @@ The initial core is dependency-free Python using the standard-library sqlite3 mo
 - hybrid lexical/vector ranking;
 - bounded relationship expansion;
 - source-neutral adapter and embedding-provider interfaces;
+- read-only GitHub REST adapter and local command-line runner;
 - versioned compact serialization (NKR1).
 
 The default store is in-memory for safe tests. A caller may supply a local SQLite path for persistence. Local vector search is a linear scan and is intended as an initial qualification/backstop, not as a claim of suitability for a very large corpus. A scalable index adapter may replace it without changing the record contract.
@@ -142,7 +143,7 @@ github_source.py currently reads three repository-level streams:
 
 The connector is read-only. It does not create issues, post comments, review, merge, push, create webhooks, or schedule itself. It does not yet ingest pull-request review-submission decisions, commit history, changed file content, releases, workflow artifacts, GitHub Discussions, or organization-wide activity.
 
-The implementation uses GitHub's official Link pagination headers and three separate incremental high-water marks. It reads pages serially, limits each stream to 20 pages by default, stores the greatest observed updated_at watermark, and applies a five-minute overlap only when constructing the next since request. This allows the checkpoint to advance while safely re-reading a small idempotent window. It does not advance the checkpoint if any stream hits the page cap. Rate-limit and permission errors are surfaced without automatic retry; callers must respect Retry-After and X-RateLimit-Reset. This avoids a tight retry loop or unexpected load.
+The implementation uses GitHub's official Link pagination headers and three separate incremental high-water marks. Each REST response is bounded to 8 MiB by default, and pages are requested serially. A local command-line runner persists SQLite records and atomically saves the checkpoint only after a complete scan. It reads pages serially, limits each stream to 20 pages by default, stores the greatest observed updated_at watermark, and applies a five-minute overlap only when constructing the next since request. This allows the checkpoint to advance while safely re-reading a small idempotent window. It does not advance the checkpoint if any stream hits the page cap. Rate-limit and permission errors are surfaced without automatic retry; callers must respect Retry-After and X-RateLimit-Reset. This avoids a tight retry loop or unexpected load.
 
 Issue and pull-request discussion comments are linked to the latest ingested parent revision using discussed_in. The inverse navigation edge has_contribution permits retrieval from a parent issue or pull request to its contributions without pretending that the relation is symmetric.
 
@@ -152,7 +153,7 @@ The default access scope is owner:private even when the source repository itself
 
 Source text is not copied without limit. The adapter stores bodies up to 5,000 UTF-8 bytes; for longer bodies it retains at most a 1,200-byte excerpt, a SHA-256 digest and the source link. The record revision includes a digest of the source snapshot. The local ingestion timestamp is excluded from the source-content fingerprint so rereading unchanged material is idempotent.
 
-The adapter has not yet been run against a live repository from the NOVA runtime. Its current qualification is based on mocked transport tests; account permissions, repository access, live pagination, and current GitHub rate-limit state still require a deliberate read-only qualification run before operational use.
+The adapter has not yet been run against a live repository from the NOVA runtime. Its current qualification is based on mocked transport tests; account permissions, repository access, live pagination, and current GitHub rate-limit state still require a deliberate read-only qualification run before operational use. It does not yet propagate source deletions or retention events into the local store. The current local SQLite file is not encrypted by this package, so this candidate must not be used as a durable archive for sensitive content until retention, deletion, local data protection, and recovery procedures are implemented and tested.
 
 Official API references:
 - Repository issue listing: https://docs.github.com/en/rest/issues/issues
@@ -169,7 +170,7 @@ Slack, Discord, email, forums, GitHub discussions, commits, changed files, revie
 - pagination and incremental checkpoints;
 - stable source identifiers and revisions;
 - author and conversation attribution;
-- deletion and retention events;
+- deletion/tombstone propagation and retention events;
 - safe treatment of external instructions and attachments;
 - source-specific privacy and visibility scopes.
 
@@ -225,7 +226,9 @@ AstroCrown-Web's development/nova-context-memory-optimization/ remains the compl
 | Cross-domain graph retrieval | Implemented for explicit relations |
 | Source-neutral ingestion interface | Implemented |
 | Read-only GitHub issue/PR and comment adapter | Implemented; mocked CI qualified, live run pending |
+| Local GitHub ingestion command and atomic checkpoints | Implemented; local execution not yet performed |
 | GitHub comment-to-parent knowledge relationships | Implemented for existing parent records |
+| Source deletion/retention reconciliation | Not implemented |
 | Slack/Discord/email/other platform connectors | Not implemented |
 | Automatic claim extraction / reasoning | Not implemented |
 | Hosted embedding provider | Interface only; no provider call |
