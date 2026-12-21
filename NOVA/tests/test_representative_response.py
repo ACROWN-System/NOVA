@@ -77,6 +77,8 @@ class RepresentativeResponseTests(unittest.TestCase):
             "Where can I get help?",
             [rule()],
             granted_scopes={"owner:private"},
+            authorised_authority_refs={"hsian:collective-policy:7"},
+            approved_decision_refs={"decision:approved:42"},
             now=NOW,
         )
         self.assertEqual(decision.outcome, "escalate")
@@ -98,6 +100,8 @@ class RepresentativeResponseTests(unittest.TestCase):
             "How do I contact support?",
             [rule(expires_at=NOW)],
             granted_scopes={"owner:private"},
+            authorised_authority_refs={"hsian:collective-policy:7"},
+            approved_decision_refs={"decision:approved:42"},
             now=NOW,
         )
         self.assertEqual(decision.outcome, "escalate")
@@ -107,6 +111,8 @@ class RepresentativeResponseTests(unittest.TestCase):
             "How do I contact support?",
             [rule(effective_at=NOW + timedelta(seconds=1))],
             granted_scopes={"owner:private"},
+            authorised_authority_refs={"hsian:collective-policy:7"},
+            approved_decision_refs={"decision:approved:42"},
             now=NOW,
         )
         self.assertEqual(decision.outcome, "escalate")
@@ -119,6 +125,8 @@ class RepresentativeResponseTests(unittest.TestCase):
                 rule(rule_id="rule-other", response_text="Please email the team."),
             ],
             granted_scopes={"owner:private"},
+            authorised_authority_refs={"hsian:collective-policy:7"},
+            approved_decision_refs={"decision:approved:42"},
             now=NOW,
         )
         self.assertEqual(decision.outcome, "escalate")
@@ -130,6 +138,8 @@ class RepresentativeResponseTests(unittest.TestCase):
             "How do I contact support?",
             [rule(), rule(rule_id="rule-second")],
             granted_scopes={"owner:private"},
+            authorised_authority_refs={"hsian:collective-policy:7"},
+            approved_decision_refs={"decision:approved:42"},
             now=NOW,
         )
         self.assertEqual(decision.outcome, "matched")
@@ -145,6 +155,8 @@ class RepresentativeResponseTests(unittest.TestCase):
                 "How do I contact support?",
                 [rule()],
                 granted_scopes={"owner:private"},
+                authorised_authority_refs={"hsian:collective-policy:7"},
+                approved_decision_refs={"decision:approved:42"},
                 now=datetime(2026, 12, 21, 12, 0),
             )
 
