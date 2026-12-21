@@ -234,6 +234,15 @@ class UrllibSlackTransport:
         self._timeout = float(timeout_seconds)
         self._max_response_bytes = max_response_bytes
 
+    @property
+    def token_type(self) -> str:
+        """Classify the known Slack token prefixes without exposing the secret."""
+        if self._token and self._token.startswith("xoxp-"):
+            return "user"
+        if self._token and self._token.startswith("xoxb-"):
+            return "bot"
+        return "unknown"
+
     @classmethod
     def from_environment(
         cls,

@@ -77,6 +77,11 @@ class SlackTransportTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "byte limit"):
                 client.get("conversations.history", {"channel": "C123ABC456"})
 
+    def test_token_type_classification_uses_prefix_without_exposing_token(self):
+        self.assertEqual(UrllibSlackTransport("xoxp-user-secret").token_type, "user")
+        self.assertEqual(UrllibSlackTransport("xoxb-bot-secret").token_type, "bot")
+        self.assertEqual(UrllibSlackTransport("unknown-token").token_type, "unknown")
+
     def test_token_lookup_is_explicit_and_environment_name_is_validated(self):
         with patch.dict("os.environ", {}, clear=True):
             with self.assertRaisesRegex(RuntimeError, "not set"):

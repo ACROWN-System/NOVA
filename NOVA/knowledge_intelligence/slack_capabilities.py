@@ -21,12 +21,14 @@ def build_slack_manifest() -> ConnectorManifest:
     capabilities = (
         CapabilitySpec("messages.history.public", "read", ("channels:history",)),
         CapabilitySpec("messages.history.private", "read", ("groups:history",)),
-        CapabilitySpec("messages.history.dm", "read", ("im:history",)),
-        CapabilitySpec("messages.history.group_dm", "read", ("mpim:history",)),
+        CapabilitySpec("conversations.discover.dm", "read", ("im:read",), provider_token_types=("user",)),
+        CapabilitySpec("conversations.discover.group_dm", "read", ("mpim:read",), provider_token_types=("user",)),
+        CapabilitySpec("messages.history.dm", "read", ("im:history",), provider_token_types=("user",)),
+        CapabilitySpec("messages.history.group_dm", "read", ("mpim:history",), provider_token_types=("user",)),
         CapabilitySpec("messages.threads.public", "read", ("channels:history",)),
         CapabilitySpec("messages.threads.private", "read", ("groups:history",)),
-        CapabilitySpec("messages.threads.dm", "read", ("im:history",)),
-        CapabilitySpec("messages.threads.group_dm", "read", ("mpim:history",)),
+        CapabilitySpec("messages.threads.dm", "read", ("im:history",), provider_token_types=("user",)),
+        CapabilitySpec("messages.threads.group_dm", "read", ("mpim:history",), provider_token_types=("user",)),
         CapabilitySpec("messages.publish", "write", ("chat:write",), True),
         CapabilitySpec("messages.update", "write", ("chat:write",), True),
         CapabilitySpec("messages.delete", "admin", ("chat:write",), True),
@@ -53,6 +55,8 @@ def build_slack_manifest() -> ConnectorManifest:
         CapabilitySpec("groups.invite", "admin", ("groups:write.invites",), True),
     )
     native_features = (
+        ("slack.conversations.list.dm", "conversations.discover.dm"),
+        ("slack.conversations.list.group_dm", "conversations.discover.group_dm"),
         ("slack.chat.postmessage", "messages.publish"),
         ("slack.conversations.history.public", "messages.history.public"),
         ("slack.conversations.history.private", "messages.history.private"),

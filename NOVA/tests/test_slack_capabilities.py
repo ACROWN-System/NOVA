@@ -19,6 +19,8 @@ class SlackCapabilityManifestTests(unittest.TestCase):
             "messages.history.private",
             "messages.history.dm",
             "messages.history.group_dm",
+            "conversations.discover.dm",
+            "conversations.discover.group_dm",
             "files.read",
             "canvases.read",
             "lists.read",
@@ -36,6 +38,17 @@ class SlackCapabilityManifestTests(unittest.TestCase):
         self.assertEqual(native["slack.slacklists.items.list"], "lists.read")
         self.assertEqual(native["slack.files.external_upload"], "files.upload_external")
         self.assertEqual(native["slack.users.profile.set.self"], "profiles.update.self")
+
+    def test_personal_dm_reads_and_discovery_require_user_token_type(self):
+        for name in (
+            "conversations.discover.dm", "conversations.discover.group_dm",
+            "messages.history.dm", "messages.history.group_dm",
+            "messages.threads.dm", "messages.threads.group_dm",
+        ):
+            with self.subTest(capability=name):
+                self.assertEqual(
+                    self.manifest.capability(name).provider_token_types, ("user",)
+                )
 
     def test_write_and_destructive_capabilities_require_action_confirmation(self):
         by_name = {item.name: item for item in self.manifest.capabilities}

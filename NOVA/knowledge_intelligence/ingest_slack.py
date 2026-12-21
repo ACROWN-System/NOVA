@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 from pathlib import Path
 import os
@@ -75,12 +76,13 @@ def _parse_ref(value: str) -> SlackConversationRef:
 
 
 def _parse_thread(value: str) -> SlackThreadRef:
+    parts = value.split(":")
+    if len(parts) not in (2, 3):
+        raise argparse.ArgumentTypeError("thread must be CHANNEL_ID:MESSAGE_TS[:TYPE].")
+    conversation_id, message_ts = parts[:2]
+    conversation_type = parts[2] if len(parts) == 3 else "public_channel"
     try:
-        conversation_id, message_ts = value.split(":", 1)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError("thread must be CHANNEL_ID:MESSAGE_TS.") from exc
-    try:
-        return SlackThreadRef(conversation_id, message_ts)
+        return SlackThreadRef(conversation_id, message_ts, conversation_type)
     except ValueError as exc:
         raise argparse.ArgumentTypeError(str(exc)) from exc
 
@@ -95,14 +97,20 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--latest", help="Optional upper bound as a Slack epoch timestamp or timezone-aware ISO-8601.")
     parser.add_argument("--workspace-id")
     parser.add_argument("--provider-scope", action="append", default=[], help="Verified provider OAuth scope; repeat for each scope.")
-    parser.add_argument(
-        "--retention-days",
-        type=int,
-        help="Optional local retention TTL in whole days (1–3650); omitted means no automatic expiry.",
+    retention = parser.add_mutually_exclusive_group()
+    retention.add_argument(
+        "--retention-days", type=int, default=30,
+        help="Local retention TTL in whole days (default 30; allowed range 1–3650).",
     )
-    parser.add_argument("--database", default="./nova-knowledge.sqlite3")
-    parser.add_argument("--checkpoint", default="./nova-slack-checkpoint.json")
-    parser.add_argument("--token-env", default="SLACK_TOKEN", help="Environment variable containing the explicit Slack user token.")
+    retention.add_argument(
+        "--retain-indefinitely", action="store_true",
+        help="Disable local expiry explicitly. This is not recommended for private conversations.",
+    )
+    parser.add_argument("--database", default=str(Path.home() / ".nova" / "knowledge.sqlite3"))
+    parser.add_argument("--checkpoint", default=str(Path.home() / ".nova" / "slack-checkpoint.json"))
+    credentials = parser.add_mutually_exclusive_group()
+    credentials.add_argument("--token-env", default="SLACK_TOKEN", help="Environment variable containing the explicit Slack user token.")
+    credentials.add_argument("--prompt-token", action="store_true", help="Prompt for the Slack token without echoing or saving it.")
     parser.add_argument(
         "--max-requests",
         type=int,
@@ -136,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("Provide at least one --conversation or --thread.")
     if not args.provider_scope:
         parser.error("Provide the exact --provider-scope values granted to the Slack token.")
-    if args.retention_days is not None and not 1 <= args.retention_days <= 3650:
+    if not args.retain_indefinitely and not 1 <= args.retention_days <= 3650:
         parser.error("--retention-days must be between 1 and 3650.")
     database = Path(args.database).expanduser()
     checkpoint = Path(args.checkpoint).expanduser()
@@ -145,7 +153,21 @@ def main(argv: list[str] | None = None) -> int:
 
     adapter = None
     try:
-        transport = UrllibSlackTransport.from_environment(args.token_env)
+        if args.prompt_token:
+            token = getpass.getpass("Slack token (input hidden): ")
+            transport = UrllibSlackTransport(token)
+        else:
+            transport = UrllibSlackTransport.from_environment(args.token_env)
+
+        uses_dm = any(item.conversation_type in {"im", "mpim"} for item in args.conversation)
+        uses_dm = uses_dm or any(item.conversation_type in {"im", "mpim"} for item in args.thread)
+        if uses_dm and transport.token_type != "user":
+            raise PermissionError(
+                "Importing personal DMs requires a Slack user token (xoxp-...), "
+                "not a bot token or unknown token type."
+            )
+
+        database.parent.mkdir(parents=True, exist_ok=True)
         adapter = SlackSourceAdapter(
             args.conversation,
             threads=args.thread,
@@ -158,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
             minimum_request_interval_seconds=args.minimum_request_interval_seconds,
             page_size=args.page_size,
             verified_tier3=args.verified_tier3,
-            retention_seconds=args.retention_days * 86400 if args.retention_days is not None else None,
+            retention_seconds=None if args.retain_indefinitely else args.retention_days * 86400,
         )
         saved = load_checkpoint(checkpoint)
         with SQLiteKnowledgeStore(str(database)) as store:

@@ -42,5 +42,23 @@ class SlackCliCheckpointTests(unittest.TestCase):
         self.assertFalse(self.path.exists())
 
 
+
+    def test_slack_cli_defaults_to_private_local_database_and_30_day_retention(self):
+        from NOVA.knowledge_intelligence.ingest_slack import build_parser
+        args = build_parser().parse_args([
+            "--conversation", "D123ABC456:im",
+            "--oldest", "2026-12-20T00:00:00Z",
+            "--provider-scope", "im:history",
+        ])
+        self.assertEqual(args.retention_days, 30)
+        self.assertFalse(args.retain_indefinitely)
+        self.assertTrue(str(args.database).endswith(".nova/knowledge.sqlite3"))
+        self.assertTrue(str(args.checkpoint).endswith(".nova/slack-checkpoint.json"))
+
+    def test_thread_cli_accepts_dm_type_explicitly(self):
+        from NOVA.knowledge_intelligence.ingest_slack import _parse_thread
+        parsed = _parse_thread("D123ABC456:1797850000.000001:im")
+        self.assertEqual(parsed.conversation_type, "im")
+
 if __name__ == "__main__":
     unittest.main()

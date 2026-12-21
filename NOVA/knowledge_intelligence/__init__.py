@@ -9,6 +9,7 @@ from .github_source import GitHubAPIError, GitHubPage, GitHubSourceAdapter, GitH
 from .slack_source import SlackAPIError, SlackConversationRef, SlackPage, SlackSourceAdapter, SlackThreadRef, SlackTransport, UrllibSlackTransport
 from .slack_events import SlackEventApplyResult, SlackEventConsumer, SlackEventError, SlackEventReceiver, SlackSignatureError, SlackWebhookDelivery, verify_slack_signature
 from .slack_capabilities import build_slack_manifest
+from .slack_discovery import SlackConversationSummary, SlackDiscoveryResult, discover_direct_conversations
 from .discord_capabilities import build_discord_manifest
 from .x_capabilities import build_x_manifest
 from .providers import EmbeddingProvider
@@ -49,6 +50,9 @@ __all__ = [
     "SlackTransport",
     "UrllibSlackTransport",
     "build_slack_manifest",
+    "SlackConversationSummary",
+    "SlackDiscoveryResult",
+    "discover_direct_conversations",
     "build_discord_manifest",
     "build_x_manifest",
     "SlackEventApplyResult",
