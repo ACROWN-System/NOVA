@@ -2,6 +2,10 @@
 
 This module selects pre-authored responses; it does not generate positions,
 paraphrase answers, or represent NOVA as an independent speaker.
+
+The caller must obtain authority and approval references from a separately
+verified governance resolver. This module checks those references; it does
+not itself establish who may approve a position.
 """
 from __future__ import annotations
 
@@ -27,7 +31,19 @@ def _normalise(value: str, field: str, max_bytes: int) -> str:
         raise ValueError(f"{field} must be a non-empty string.")
     if len(value.encode("utf-8")) > max_bytes:
         raise ValueError(f"{field} exceeds the {max_bytes}-byte limit.")
-    return re.sub(r"\s+", " ", value).strip().casefold()
+    return re.sub(r"\\s+", " ", value).strip().casefold()
+
+
+def _references(values: Iterable[str], field: str) -> frozenset[str]:
+    if isinstance(values, (str, bytes)):
+        raise ValueError(f"{field} must be a collection of reference strings.")
+    try:
+        result = frozenset(values)
+    except TypeError as exc:
+        raise ValueError(f"{field} must be a collection of reference strings.") from exc
+    if any(not isinstance(item, str) or not item.strip() for item in result):
+        raise ValueError(f"{field} must contain only non-empty reference strings.")
+    return result
 
 
 @dataclass(frozen=True)
@@ -78,6 +94,8 @@ class ResponseDecision:
     outcome: str
     response_text: str | None = None
     rule_ids: tuple[str, ...] = ()
+    authority_refs: tuple[str, ...] = ()
+    approval_refs: tuple[str, ...] = ()
     reason: str = ""
 
 
@@ -86,19 +104,27 @@ def select_response(
     rules: Iterable[ResponseRule],
     *,
     granted_scopes: Iterable[str],
+    authorised_authority_refs: Iterable[str],
+    approved_decision_refs: Iterable[str],
     now: datetime,
 ) -> ResponseDecision:
     """Return an exact-match approved response, or fail closed to escalation.
 
-    No fuzzy matching, inferred authority, generated wording, or side effects.
+    Authority/approval references must come from a separately verified
+    governance resolver. No fuzzy matching, inferred authority, generated
+    wording, or side effects occur here.
     """
     normalised_query = _normalise(query, "query", MAX_QUERY_BYTES)
     current = _aware(now, "now")
-    scopes = frozenset(granted_scopes)
+    scopes = _references(granted_scopes, "granted_scopes")
+    authorities = _references(authorised_authority_refs, "authorised_authority_refs")
+    approvals = _references(approved_decision_refs, "approved_decision_refs")
     matches: list[ResponseRule] = []
     for rule in rules:
         if not isinstance(rule, ResponseRule):
             raise ValueError("rules must contain only ResponseRule instances.")
+        if rule.authority_ref not in authorities or rule.approval_ref not in approvals:
+            continue
         if not set(rule.required_scopes).issubset(scopes):
             continue
         if rule.effective_at is not None and current < rule.effective_at:
@@ -109,14 +135,27 @@ def select_response(
             matches.append(rule)
 
     if not matches:
-        return ResponseDecision("escalate", reason="No currently authorised exact-match response rule.")
+        return ResponseDecision(
+            "escalate",
+            reason="No exact-match rule has current scope, authority, and approval.",
+        )
     responses = {rule.response_text for rule in matches}
     ids = tuple(sorted(rule.rule_id for rule in matches))
+    authority_ids = tuple(sorted({rule.authority_ref for rule in matches}))
+    approval_ids = tuple(sorted({rule.approval_ref for rule in matches}))
     if len(responses) != 1:
-        return ResponseDecision("escalate", rule_ids=ids, reason="Conflicting approved rules match the same query.")
+        return ResponseDecision(
+            "escalate",
+            rule_ids=ids,
+            authority_refs=authority_ids,
+            approval_refs=approval_ids,
+            reason="Conflicting authorised rules match the same query.",
+        )
     return ResponseDecision(
         "matched",
         response_text=next(iter(responses)),
         rule_ids=ids,
+        authority_refs=authority_ids,
+        approval_refs=approval_ids,
         reason="Exact approved response selected; wording is unchanged.",
     )
