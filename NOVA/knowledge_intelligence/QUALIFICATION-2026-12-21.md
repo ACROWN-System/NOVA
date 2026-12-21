@@ -122,3 +122,79 @@ The Slack adapter, bounded CLI, GET transport, checkpoint cooldown and explicit 
 - The live Slack adapter was **not** run against a user token. No Slack messages were imported into NOVA. The ChatGPT Slack connector token cannot be exported to this repository.
 
 This qualification verifies deterministic behavior using mock Slack responses plus the existing live GitHub smoke job. It is not live Slack API qualification, and it does not qualify an Events API endpoint or a production webhook deployment.
+
+
+## Current branch-head qualification — 2026-12-21
+
+This addendum supersedes earlier implementation-status statements above wherever they
+describe work that has since been implemented. Historical run results remain historical
+snapshots; the current head and its checks are recorded below.
+
+| Evidence | Result |
+| --- | --- |
+| Tested feature branch commit | `1107913d0b25cc6cc37dccaba2a4a650f88ccffb` |
+| Pull request CI | [50791167888](https://github.com/ACROWN-System/NOVA/actions/runs/50791167888) |
+| Python compilation | Passed |
+| Full NOVA test suite | **409 tests passed** |
+| Live read-only GitHub smoke | Passed |
+| Live records inserted into ephemeral SQLite store | 394 |
+| Live graph relationships inserted | 210 |
+| Live pages per source stream | 2 (deliberately bounded) |
+| Live GitHub write operations | **0** |
+| Full repository scan | No; the bounded smoke test intentionally stopped after two pages per stream |
+
+### Local retention implementation
+
+The current branch implements optional record expiry and a local maintenance path:
+
+- Records can carry a UTC-normalized `expires_at` timestamp. New compact writes use NKR2;
+  the decoder continues to accept NKR1 records.
+- Slack imports may opt into a local TTL using `--retention-days` (1–3650). Omitting
+  the option leaves retention unset; this does not delete or modify source-platform data.
+- An existing record's expiry may be shortened by a repeated import, but never extended.
+- Expired records are excluded from direct lookup, latest-source lookup, lexical search,
+  vector search and graph expansion.
+- Existing SQLite databases receive a retention-index backfill when opened.
+- The maintenance command is dry-run by default. Actual deletion requires `--apply`
+  and is limited to a bounded batch.
+- Purging removes record content and its FTS, relationship, embedding and source-index
+  entries. A body-free record-ID tombstone remains to prevent stale replay from
+  re-inserting that same record ID.
+
+The new retention tests cover NKR1 compatibility, NKR2 round-trip, retrieval filtering,
+monotonic TTL behavior, purge cleanup/replay prevention, Slack TTL/checkpoint binding and
+legacy database backfill. All passed in the 409-test run.
+
+### Platform integration status at this head
+
+- **GitHub:** live bounded public-source read-only smoke passed as above. This does not
+  constitute a full repository import or production certification.
+- **Slack:** a bounded, read-only conversation/thread history adapter, local CLI,
+  native capability manifest and Events API signature/event-consumer components exist.
+  The adapter has not been run with a separately authorized Slack API token. No user
+  Slack messages or DMs were imported into NOVA, and no Events API endpoint has been
+  deployed or subscribed. The ChatGPT connector token is not transferable to NOVA.
+- **Discord:** a platform-native capability manifest documents OAuth/bot scopes,
+  Gateway intents, permissions and the distinction between bot-directed DMs and a
+  user's general DM history. There is no live Discord application or connected data
+  adapter yet.
+- **HSIAN federation, profiles and connector authorization:** local contracts and
+  deterministic tests exist. They do not by themselves issue provider permissions,
+  authenticate real-world consent or create live platform access.
+
+### Limits that remain
+
+- SQLite storage is not encrypted by this implementation. It should not be treated as
+  a durable archive for sensitive conversations until local data protection is designed
+  and separately qualified.
+- No live Slack or Discord integration has been qualified; no live Slack data has been
+  imported in this work.
+- No public webhook endpoint, production scheduler, shared service, user-facing NOVA
+  UI, automated claim extraction, production-scale ANN index or externally hosted
+  embedding service was activated.
+- No paid API, paid infrastructure, provider-credit purchase, merge or deployment was
+  used for this qualification.
+
+The live GitHub test used an ephemeral GitHub Actions token with read permissions and
+an ephemeral database. It does not prove performance or policy correctness for private
+workspaces, sensitive DMs, production-scale data or every source adapter.
