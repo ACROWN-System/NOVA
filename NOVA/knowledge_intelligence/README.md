@@ -300,3 +300,12 @@ conditions are both met; NOVA must not assume that discount.
 The catalog does not activate paid usage, imply that credit is available, or grant
 access to all DMs. It is an implementation contract awaiting separately authorized
 credentials and budget approval.
+
+
+### Official X references reviewed
+
+- [OAuth 2.0 Authorization Code Flow with PKCE and scope mapping](https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code)
+- [Direct Messages endpoints](https://docs.x.com/xdks/python/reference/clients/direct-messages)
+- [Activity API subscriptions](https://docs.x.com/xdks/python/reference/clients/activity)
+- [Pay-per-use pricing and credit rules](https://docs.x.com/x-api/getting-started/pricing)
+- [Recent-post search endpoint](https://docs.x.com/x-api/posts/search-posts-recent)

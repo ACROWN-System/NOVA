@@ -198,3 +198,35 @@ legacy database backfill. All passed in the 409-test run.
 The live GitHub test used an ephemeral GitHub Actions token with read permissions and
 an ephemeral database. It does not prove performance or policy correctness for private
 workspaces, sensitive DMs, production-scale data or every source adapter.
+
+
+## X API cost-gated capability catalog — current implementation
+
+The X manifest was added and requalified in [GitHub Actions run 50792014265](https://github.com/ACROWN-System/NOVA/actions/runs/50792014265), on commit `5745ac2f54254213b02557c3429df9d0382623cd`.
+
+- Python compilation passed.
+- Full NOVA test discovery: **416 tests passed**.
+- The isolated live public-GitHub read-only smoke passed: 394 records and 210 graph relationships, two pages per source stream, zero write operations, complete scan false intentionally.
+- Seven new deterministic X manifest tests cover all-capability billing gates, verified-credit and spending-limit gates, separation of DM/post read scopes, user-context-only DMs, app-only public search, confirmation of writes, no default refresh-token scope, and native endpoint mappings.
+
+### X capability and cost boundary
+
+The X catalog is a permission contract only. It has no HTTP transport, API credentials, OAuth callback, developer-app installation or live connector. No X endpoint was called and no X credits were purchased or consumed.
+
+Every X capability requires all three verified entitlements:
+- `x:api:billing-approved` — explicit NOVA/project budget approval.
+- `x:api:credits-available-verified` — a verified positive X API credit balance.
+- `x:api:spend-limit-verified` — a verified spending limit configured in the X Developer Console.
+
+The provider scopes, NOVA capability enablement, exact resource allowlist, acting-entity scopes, authorization expiry and action confirmation remain separate gates. DM operations require OAuth 2.0 user-context `dm.read` or `dm.write`; public post search may use app-only bearer or user context. `offline.access` is not requested by default.
+
+Official documentation reviewed:
+- [OAuth 2.0 PKCE, available scopes and token types](https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code) — documents `tweet.read`, `users.read`, `dm.read`, `dm.write`, and app-only bearer tokens for public data.
+- [Direct Messages endpoint reference](https://docs.x.com/xdks/python/reference/clients/direct-messages) — documents paginated DM event reads, conversation-specific reads, sends and event deletion.
+- [Activity API reference](https://docs.x.com/xdks/python/reference/clients/activity) — documents that OAuth 2.0 user-context DM/chat event subscriptions require `dm.read`.
+- [Current X API pricing](https://docs.x.com/x-api/getting-started/pricing) — on 2026-12-21 listed post reads at US$0.005/resource, user and DM event reads at US$0.010/resource, and DM creates at US$0.015/request. The same page describes upfront credits, spend limits and endpoint-specific pricing. Rates may change.
+- [Recent-post search](https://docs.x.com/x-api/posts/search-posts-recent) — documents recent search with `tweet.read` and `users.read`.
+
+The pricing page also documents an "Owned Reads" rate of US$0.001/resource for eligible reads of the developer app owner's own account, conditional on both the endpoint user ID and developer-app-owner identity matching. NOVA's catalog does not assume this eligibility or a discounted rate.
+
+This is not live X API qualification. The cost gate is intentionally unpopulated by default, so the capability catalog cannot authorize use in the current no-paid-resource budget.
