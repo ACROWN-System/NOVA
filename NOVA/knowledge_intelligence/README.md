@@ -322,45 +322,73 @@ snapshot by default. The encrypted database is tied to the current Windows user 
 
 ## Deterministic representative response selection
 
-`representative.py` is the first bounded GOFAI response-selection component. It selects an already-authored response only when all of the following hold:
+`representative.py` performs bounded exact-match selection of pre-authored
+responses. A candidate rule is eligible only when the caller has its required
+scopes, its time window is active, and `HSIANGovernanceResolver` verifies the
+signed governance evidence supplied for that exact rule.
 
-- the incoming query exactly matches a registered trigger phrase after whitespace and case normalisation;
-- the rule is marked approved and is within its effective/expiry window;
-- the caller has every required access scope;
-- the rule's authority reference appears in the caller-supplied authorised-authority set;
-- the rule's approval reference appears in the caller-supplied approved-decision set.
+The selector deliberately does not accept caller-supplied sets of "authorised"
+authority and approval references. It requires a configured resolver that
+verifies:
 
-The selector returns the authored response unchanged, together with its rule, authority, and approval references. It does not draft, paraphrase, infer policy, send messages, or claim to speak as an independent NOVA entity. No match, missing authority/approval, expired rule, or conflicting answer returns an escalation outcome.
+- a collective authority mandate signed by at least two distinct pinned
+  governance-root principals;
+- an explicit `response_rule:approve` mandate scope, named eligible approvers,
+  and a minimum quorum of at least two;
+- distinct eligible approver signatures on the approval decision;
+- a SHA-256 digest binding the decision to the exact immutable rule content;
+- validity windows, currently trusted signing keys, and root-signed revocations.
 
-**Important trust boundary:** the authority and approval sets must be supplied by a separately verified governance resolver. This selector checks those references against the supplied sets; it does not authenticate the resolver, establish collective legitimacy, or decide who has authority to approve a position. Until that resolver and durable rule lifecycle are implemented and qualified, this module is a deterministic selection primitive, not a production communication authority.
+The selected response is returned unchanged with rule, authority, and decision
+provenance. No match, missing or invalid evidence, expired authority, revoked
+decision, insufficient quorum, missing data scope, or conflicting response
+text results in escalation. This component does not write or send messages,
+draft new answers, infer policy, or present NOVA as an independent speaker.
 
+### Governance trust and activation boundary
 
-## Representative response rules
+`governance.py` defines the signed evidence model and an Ed25519 verification
+adapter. Install the maintained optional `cryptography` package in a controlled
+runtime to use `Ed25519SignatureVerifier`; there is no insecure fallback.
+The unit tests use an explicitly test-only signature double and do not claim
+real cryptographic qualification.
 
-`representative.py` provides bounded exact-match selection of pre-authored
-responses. `representative_registry.py` adds a lifecycle registry on the
-existing `SQLiteKnowledgeStore` connection; it does not create another
-database or require an external service.
+Public trust-anchor keys must be pinned through an independently controlled
+HSIAN key-provisioning process. They must never be accepted from the same
+mandate/decision bundle they are used to verify. At least two distinct pinned
+root principals are required to issue a mandate or revocation. The mandate
+itself specifies eligible approvers and the rule-approval quorum. The code
+does not invent the HSIAN constitution, appoint real approvers, or decide
+whether a proposed root-key ceremony is legitimate.
 
-- Registration requires the caller to supply authority and approval references
-  obtained from a separately verified governance resolver. The registry checks
-  those references but does not authenticate the resolver or establish HSIAN
-  legitimacy.
-- Rule content and IDs are immutable after registration. Revocation and
-  supersession change lifecycle state while retaining the original rule record.
-- Audit events record registration, revocation, and supersession. SQLite
-  triggers prevent event updates and deletion through the database connection.
-- Registration reports active rules with overlapping trigger phrases. It does
-  not silently choose a winner; conflicting response text is escalated by
-  `select_response()`.
-- `active_rules()` returns the active rules for the caller to pass to
-  `select_response()`. That selector still independently checks current time,
-  caller-granted scopes, and verified authority/approval reference sets.
-- This is a deterministic storage and selection primitive, not a complete
-  governance resolver, communication policy, or automatic message sender.
-  No external messages are sent.
+**No production trust roots, real approval signatures, or governance key
+ceremony are currently configured.** Until independently provisioned trust
+anchors, the real Ed25519 backend, and the actual HSIAN authority/approval
+process are established and qualified, every operational use must remain
+blocked. Passing unit tests demonstrates the deterministic verification logic
+against test fixtures, not HSIAN's real-world legitimacy or production
+communication authority.
 
-The registry reuses the knowledge store's existing SQLite connection:
+### Representative response rule registry
+
+`representative_registry.py` adds a lifecycle registry to the existing
+`SQLiteKnowledgeStore` connection; it does not create another database or
+require an external service.
+
+- Registration calls the governance resolver and rejects a rule unless its
+  mandate and exact-rule approval decision verify.
+- Rule IDs and payloads are immutable after registration.
+- Revocation and supersession require a verified, multi-root-signed revocation
+  record and retain the original rule and audit history.
+- Audit events record the decision and verified approvers. SQLite triggers
+  reject event updates and deletes.
+- Registration reports overlapping active trigger phrases; differing response
+  text is escalated, never silently prioritised.
+- `active_rules()` returns stored active rules, which still need current
+  governance verification during response selection.
+
+On Windows, use the existing DPAPI-backed local store so the registry shares
+the encrypted snapshot with the rest of the knowledge store:
 
 ```python
 from NOVA.knowledge_intelligence.local_store import open_local_knowledge_store
@@ -370,7 +398,6 @@ store = open_local_knowledge_store("~/.nova/knowledge.sqlite3")
 registry = SQLiteResponseRuleRegistry(store)
 ```
 
-On Windows, use the existing DPAPI-backed local store path so registry content
-is persisted in the same encrypted snapshot as the rest of the local knowledge
-store. Do not place private response rules in a plaintext store on an
-untrusted device.
+The registry and resolver are local deterministic components. No signing key,
+external governance service, public endpoint, or automatic message sender has
+been configured.
