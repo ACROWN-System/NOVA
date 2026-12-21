@@ -333,3 +333,44 @@ snapshot by default. The encrypted database is tied to the current Windows user 
 The selector returns the authored response unchanged, together with its rule, authority, and approval references. It does not draft, paraphrase, infer policy, send messages, or claim to speak as an independent NOVA entity. No match, missing authority/approval, expired rule, or conflicting answer returns an escalation outcome.
 
 **Important trust boundary:** the authority and approval sets must be supplied by a separately verified governance resolver. This selector checks those references against the supplied sets; it does not authenticate the resolver, establish collective legitimacy, or decide who has authority to approve a position. Until that resolver and durable rule lifecycle are implemented and qualified, this module is a deterministic selection primitive, not a production communication authority.
+
+
+## Representative response rules
+
+`representative.py` provides bounded exact-match selection of pre-authored
+responses. `representative_registry.py` adds a lifecycle registry on the
+existing `SQLiteKnowledgeStore` connection; it does not create another
+database or require an external service.
+
+- Registration requires the caller to supply authority and approval references
+  obtained from a separately verified governance resolver. The registry checks
+  those references but does not authenticate the resolver or establish HSIAN
+  legitimacy.
+- Rule content and IDs are immutable after registration. Revocation and
+  supersession change lifecycle state while retaining the original rule record.
+- Audit events record registration, revocation, and supersession. SQLite
+  triggers prevent event updates and deletion through the database connection.
+- Registration reports active rules with overlapping trigger phrases. It does
+  not silently choose a winner; conflicting response text is escalated by
+  `select_response()`.
+- `active_rules()` returns the active rules for the caller to pass to
+  `select_response()`. That selector still independently checks current time,
+  caller-granted scopes, and verified authority/approval reference sets.
+- This is a deterministic storage and selection primitive, not a complete
+  governance resolver, communication policy, or automatic message sender.
+  No external messages are sent.
+
+The registry reuses the knowledge store's existing SQLite connection:
+
+```python
+from NOVA.knowledge_intelligence.local_store import open_local_knowledge_store
+from NOVA.knowledge_intelligence.representative_registry import SQLiteResponseRuleRegistry
+
+store = open_local_knowledge_store("~/.nova/knowledge.sqlite3")
+registry = SQLiteResponseRuleRegistry(store)
+```
+
+On Windows, use the existing DPAPI-backed local store path so registry content
+is persisted in the same encrypted snapshot as the rest of the local knowledge
+store. Do not place private response rules in a plaintext store on an
+untrusted device.
