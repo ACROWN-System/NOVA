@@ -28,11 +28,49 @@ class RepresentativeResponseTests(unittest.TestCase):
             "  HOW do I contact   support? ",
             [rule()],
             granted_scopes={"owner:private"},
+            authorised_authority_refs={"hsian:collective-policy:7"},
+            approved_decision_refs={"decision:approved:42"},
             now=NOW,
         )
         self.assertEqual(decision.outcome, "matched")
         self.assertEqual(decision.response_text, "Please use the support channel.")
         self.assertEqual(decision.rule_ids, ("rule-hello",))
+        self.assertEqual(decision.authority_refs, ("hsian:collective-policy:7",))
+        self.assertEqual(decision.approval_refs, ("decision:approved:42",))
+
+    def test_unrecognised_authority_reference_escalates(self):
+        decision = select_response(
+            "How do I contact support?",
+            [rule()],
+            granted_scopes={"owner:private"},
+            authorised_authority_refs={"hsian:unrecognised:999"},
+            approved_decision_refs={"decision:approved:42"},
+            now=NOW,
+        )
+        self.assertEqual(decision.outcome, "escalate")
+        self.assertIsNone(decision.response_text)
+
+    def test_unrecognised_approval_reference_escalates(self):
+        decision = select_response(
+            "How do I contact support?",
+            [rule()],
+            granted_scopes={"owner:private"},
+            authorised_authority_refs={"hsian:collective-policy:7"},
+            approved_decision_refs=set(),
+            now=NOW,
+        )
+        self.assertEqual(decision.outcome, "escalate")
+
+    def test_reference_inputs_reject_plain_string(self):
+        with self.assertRaises(ValueError):
+            select_response(
+                "How do I contact support?",
+                [rule()],
+                granted_scopes={"owner:private"},
+                authorised_authority_refs="hsian:collective-policy:7",
+                approved_decision_refs={"decision:approved:42"},
+                now=NOW,
+            )
 
     def test_non_exact_query_escalates_instead_of_guessing(self):
         decision = select_response(
@@ -49,6 +87,8 @@ class RepresentativeResponseTests(unittest.TestCase):
             "How do I contact support?",
             [rule()],
             granted_scopes=set(),
+            authorised_authority_refs={"hsian:collective-policy:7"},
+            approved_decision_refs={"decision:approved:42"},
             now=NOW,
         )
         self.assertEqual(decision.outcome, "escalate")
