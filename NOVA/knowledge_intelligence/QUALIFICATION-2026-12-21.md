@@ -311,3 +311,40 @@ The corrected PR head `3c0df6cbc990621d4e913ef2e4d8363fa281dd39` passed [GitHub 
 - Bounded live public GitHub source smoke: **394 records**, **210 relationships**, two pages per stream, **zero remote write operations**. The scan is intentionally bounded and reports `complete_first_page_scan=false`; no complete-repository crawl is claimed.
 
 This correction is test-only and does not change provider permissions, production code, local retention defaults, or external-source behavior. PR #184 remains open, draft and unmerged; no deployment or paid resource was activated.
+
+
+## Addendum — Representative response rule registry
+
+**Qualified branch head:** `6b35af16bad994873dc48e40592990859dfca99c`  
+**Registry implementation:** `f283075acb39c1e9afe99c1b106f3fcad0d8844a`  
+**Audit immutability:** `7e84f34f6cca3c3cc1f33e8f21476a8db12ab8bb`  
+**Registry tests:** `1e0066e23e84ad45dc299a149b06163ed724c683`  
+**Documentation:** `6b35af16bad994873dc48e40592990859dfca99c`
+
+The deterministic representative response selector now has a SQLite-backed
+lifecycle registry that reuses the existing knowledge-store connection.
+
+- Registration requires caller-supplied verified authority and approval
+  reference sets. The registry does not authenticate the governance resolver.
+- Registered rule IDs and payloads cannot be replaced through the registry.
+- Revocation and supersession retain the original rule record and append
+  corresponding audit events.
+- SQLite triggers reject audit-event updates and deletes.
+- Overlapping active trigger phrases are reported; conflicting response
+  wording remains an escalation, never an implicit winner.
+- The registry does not send messages or create new response wording.
+
+**CI evidence**
+
+- Workflow run [50831771297](https://github.com/ACROWN-System/NOVA/actions/runs/50831771297):
+  compilation and **460 tests passed**; Windows DPAPI encrypted-store
+  integration passed. The live smoke job was skipped for this push event.
+- Workflow run [50831758946](https://github.com/ACROWN-System/NOVA/actions/runs/50831758946):
+  compilation and tests passed; Windows DPAPI integration passed; bounded
+  live read-only GitHub source smoke test passed.
+- The live source smoke test performs read-only ingestion; it does not write
+  to the remote GitHub source.
+
+**Qualification boundary:** These results qualify the registry implementation
+and its current tests, not the governance resolver, HSIAN decision legitimacy,
+or production communication authority. PR #184 remains draft/open/unmerged.
