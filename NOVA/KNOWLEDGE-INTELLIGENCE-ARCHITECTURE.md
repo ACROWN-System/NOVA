@@ -142,7 +142,9 @@ github_source.py currently reads three repository-level streams:
 
 The connector is read-only. It does not create issues, post comments, review, merge, push, create webhooks, or schedule itself. It does not yet ingest pull-request review-submission decisions, commit history, changed file content, releases, workflow artifacts, GitHub Discussions, or organization-wide activity.
 
-The implementation uses GitHub's official Link pagination headers and three separate incremental since watermarks. It reads pages serially, limits each stream to 20 pages by default, applies a five-minute checkpoint overlap, and does not advance the checkpoint if any stream hits the page cap. Rate-limit and permission errors are surfaced without automatic retry; callers must respect Retry-After and X-RateLimit-Reset. This avoids a tight retry loop or unexpected load.
+The implementation uses GitHub's official Link pagination headers and three separate incremental high-water marks. It reads pages serially, limits each stream to 20 pages by default, stores the greatest observed updated_at watermark, and applies a five-minute overlap only when constructing the next since request. This allows the checkpoint to advance while safely re-reading a small idempotent window. It does not advance the checkpoint if any stream hits the page cap. Rate-limit and permission errors are surfaced without automatic retry; callers must respect Retry-After and X-RateLimit-Reset. This avoids a tight retry loop or unexpected load.
+
+Issue and pull-request discussion comments are linked to the latest ingested parent revision using discussed_in. The inverse navigation edge has_contribution permits retrieval from a parent issue or pull request to its contributions without pretending that the relation is symmetric.
 
 A caller may supply a fine-grained token through UrllibGitHubTransport(token=...) or explicitly opt into environment lookup with from_environment(). No token is stored in source files or logs. Public repositories may be read without authentication. For private repositories, the token must be scoped to that repository with Issues: read and Pull requests: read permissions as required by the selected endpoints.
 
@@ -222,7 +224,9 @@ AstroCrown-Web's development/nova-context-memory-optimization/ remains the compl
 | Semantic vector query path | Implemented for caller-supplied vectors |
 | Cross-domain graph retrieval | Implemented for explicit relations |
 | Source-neutral ingestion interface | Implemented |
-| GitHub/Slack/other live connectors | Not implemented |
+| Read-only GitHub issue/PR and comment adapter | Implemented; mocked CI qualified, live run pending |
+| GitHub comment-to-parent knowledge relationships | Implemented for existing parent records |
+| Slack/Discord/email/other platform connectors | Not implemented |
 | Automatic claim extraction / reasoning | Not implemented |
 | Hosted embedding provider | Interface only; no provider call |
 | Learned Neuralese / direct hidden-state exchange | Research only; not implemented |
