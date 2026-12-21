@@ -12,8 +12,6 @@ on:
 
 permissions:
   contents: read
-  issues: read
-  pull-requests: read
 
 jobs:
   tests:
@@ -35,8 +33,32 @@ jobs:
       - name: Test NOVA health architecture
         run: python -m unittest discover -s NOVA/tests -p 'test_*.py' -v
 
-      - name: Live read-only GitHub source smoke test
-        if: github.event_name == 'pull_request' && github.head_ref == 'feat/global-associative-knowledge-intelligence'
+
+  live-github-source-smoke:
+    name: Live read-only GitHub source smoke test
+    needs: tests
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.head_ref == 'feat/global-associative-knowledge-intelligence' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.11'
+
+      - name: Run bounded read-only public GitHub ingestion
         env:
           PYTHONDONTWRITEBYTECODE: '1'
           GITHUB_TOKEN: ${{ github.token }}
