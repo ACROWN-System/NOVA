@@ -393,7 +393,7 @@ class GitHubSourceAdapterTests(unittest.TestCase):
         self.assertFalse(adapter.complete_scan)
         resumed = json.loads(adapter.checkpoint_after)
         self.assertEqual(resumed["schema_version"], 2)
-        self.assertEqual(resumed["streams"]["issues"], "2026-12-20T10:00:00+00:00")
+        self.assertEqual(resumed["streams"]["issues"], "2026-12-20T10:00:00Z")
         self.assertEqual(resumed["continuations"]["issues"], {"page": "2"})
 
     def test_page_capped_import_resumes_and_advances_watermark_only_at_completion(self):
@@ -423,7 +423,7 @@ class GitHubSourceAdapterTests(unittest.TestCase):
             self.assertFalse(first_result.complete_scan)
             self.assertIsNotNone(first_result.checkpoint_after)
             first_checkpoint = json.loads(first_result.checkpoint_after)
-            self.assertEqual(first_checkpoint["streams"]["issues"], "2026-12-20T10:00:00+00:00")
+            self.assertEqual(first_checkpoint["streams"]["issues"], "2026-12-20T10:00:00Z")
             self.assertEqual(first_checkpoint["continuations"]["issues"], {"page": "2"})
 
             second_routes = {
@@ -446,7 +446,7 @@ class GitHubSourceAdapterTests(unittest.TestCase):
             self.assertEqual(completed_checkpoint["continuations"], {})
             self.assertEqual(
                 completed_checkpoint["streams"]["issues"],
-                "2026-12-21T11:50:00+00:00",
+                "2026-12-21T11:50:00Z",
             )
             issue_requests = [
                 url for url in second_transport.requests
@@ -455,7 +455,7 @@ class GitHubSourceAdapterTests(unittest.TestCase):
             self.assertEqual(len(issue_requests), 1)
             self.assertEqual(parse_qs(urlparse(issue_requests[0]).query)["page"], ["2"])
             self.assertEqual(
-                {record.payload["number"] for record in store.search("Record", AccessContext(frozenset({"owner:private"}))) if record.record.kind == "issue"},
+                {hit.record.payload["number"] for hit in store.search("Record", AccessContext(frozenset({"owner:private"}))) if hit.record.kind == "issue"},
                 {1, 2},
             )
 
