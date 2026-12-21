@@ -347,6 +347,17 @@ class HSIANGovernanceResolver:
             revoked.add(item.target_ref)
         return revoked
 
+    def verify_revocation(self, revocation: GovernanceRevocation, *, now: datetime) -> bool:
+        """Verify a root-signed revocation before a registry lifecycle change."""
+        if not isinstance(revocation, GovernanceRevocation):
+            raise GovernanceResolutionError("a signed GovernanceRevocation is required.")
+        current = _time(now, "now")
+        key = self._key(revocation.root_key_id, "root", current)
+        self._verify(key, revocation.signing_bytes(), revocation.signature)
+        if revocation.revoked_at > current:
+            raise GovernanceResolutionError("revocation is not yet effective.")
+        return True
+
     def resolve_rule(
         self,
         rule,
