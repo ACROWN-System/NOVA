@@ -50,6 +50,7 @@ def governance_bundle(rule):
     verifier = TestOnlySignatureVerifier()
     keys = (
         TrustedGovernanceKey("root-key", "principal:root", "root", b"R" * 32),
+        TrustedGovernanceKey("root-two-key", "principal:root-two", "root", b"S" * 32),
         TrustedGovernanceKey("approver-a-key", "principal:a", "approver", b"A" * 32),
         TrustedGovernanceKey("approver-b-key", "principal:b", "approver", b"B" * 32),
     )
@@ -62,10 +63,16 @@ def governance_bundle(rule):
         minimum_approvals=2,
         issued_at=NOW - timedelta(days=1),
         expires_at=NOW + timedelta(days=30),
-        root_key_id="root-key",
-        signature=b"0" * 64,
+        root_signatures=(
+            ApprovalSignature("principal:root", "root-key", b"0" * 64),
+            ApprovalSignature("principal:root-two", "root-two-key", b"0" * 64),
+        ),
     )
-    mandate = replace(mandate, signature=verifier.sign(keys[0].public_key, mandate.signing_bytes()))
+    message = mandate.signing_bytes()
+    mandate = replace(mandate, root_signatures=(
+        ApprovalSignature("principal:root", "root-key", verifier.sign(keys[0].public_key, message)),
+        ApprovalSignature("principal:root-two", "root-two-key", verifier.sign(keys[1].public_key, message)),
+    ))
     decision = ApprovalDecision(
         decision_ref=rule.approval_ref,
         authority_ref=rule.authority_ref,
@@ -83,9 +90,9 @@ def governance_bundle(rule):
         decision,
         signatures=(
             ApprovalSignature("principal:a", "approver-a-key",
-                              verifier.sign(keys[1].public_key, message)),
-            ApprovalSignature("principal:b", "approver-b-key",
                               verifier.sign(keys[2].public_key, message)),
+            ApprovalSignature("principal:b", "approver-b-key",
+                              verifier.sign(keys[3].public_key, message)),
         ),
     )
     return resolver, (mandate,), (decision,), verifier, keys
@@ -93,16 +100,25 @@ def governance_bundle(rule):
 
 def signed_revocation(target_ref, reason_ref):
     verifier = TestOnlySignatureVerifier()
-    root_key = b"R" * 32
+    root_one = b"R" * 32
+    root_two = b"S" * 32
     revocation = GovernanceRevocation(
         target_ref=target_ref,
         revoked_at=NOW,
-        root_key_id="root-key",
         reason_ref=reason_ref,
-        signature=b"0" * 64,
+        signatures=(
+            ApprovalSignature("principal:root", "root-key", b"0" * 64),
+            ApprovalSignature("principal:root-two", "root-two-key", b"0" * 64),
+        ),
     )
-    return replace(revocation, signature=verifier.sign(root_key, revocation.signing_bytes()))
-
+    message = revocation.signing_bytes()
+    return replace(
+        revocation,
+        signatures=(
+            ApprovalSignature("principal:root", "root-key", verifier.sign(root_one, message)),
+            ApprovalSignature("principal:root-two", "root-two-key", verifier.sign(root_two, message)),
+        ),
+    )
 
 class RepresentativeRegistryTests(unittest.TestCase):
     def setUp(self):
