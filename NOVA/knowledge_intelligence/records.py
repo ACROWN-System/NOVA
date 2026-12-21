@@ -194,8 +194,11 @@ class KnowledgeRecord:
 
     @property
     def fingerprint(self) -> str:
+        """Fingerprint source knowledge, not the time this copy was ingested."""
+        canonical_record = self.to_dict()
+        canonical_record.pop("ingested_at")
         canonical = json.dumps(
-            self.to_dict(), ensure_ascii=False, allow_nan=False,
+            canonical_record, ensure_ascii=False, allow_nan=False,
             sort_keys=True, separators=(",", ":"),
         )
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
