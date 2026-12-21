@@ -153,6 +153,8 @@ The default access scope is owner:private even when the source repository itself
 
 Source text is not copied without limit. The adapter stores bodies up to 5,000 UTF-8 bytes; for longer bodies it retains at most a 1,200-byte excerpt, a SHA-256 digest and the source link. The record revision includes a digest of the source snapshot. The local ingestion timestamp is excluded from the source-content fingerprint so rereading unchanged material is idempotent.
 
+A manual GitHub Actions workflow, NOVA GitHub Knowledge Source Qualification, is included to run a bounded read-only check against a public repository after this PR is merged. It uses ephemeral runner storage, reports counts and scan status only, does not upload source records or the local database, and is not scheduled. It has not yet been dispatched.
+
 The adapter has not yet been run against a live repository from the NOVA runtime. Its current qualification is based on mocked transport tests; account permissions, repository access, live pagination, and current GitHub rate-limit state still require a deliberate read-only qualification run before operational use. It does not yet propagate source deletions or retention events into the local store. The current local SQLite file is not encrypted by this package, so this candidate must not be used as a durable archive for sensitive content until retention, deletion, local data protection, and recovery procedures are implemented and tested.
 
 Official API references:
@@ -227,6 +229,7 @@ AstroCrown-Web's development/nova-context-memory-optimization/ remains the compl
 | Source-neutral ingestion interface | Implemented |
 | Read-only GitHub issue/PR and comment adapter | Implemented; mocked CI qualified, live run pending |
 | Local GitHub ingestion command and atomic checkpoints | Implemented; local execution not yet performed |
+| Manual public GitHub live-qualification workflow | Prepared; manual dispatch available after merge, not yet run |
 | GitHub comment-to-parent knowledge relationships | Implemented for existing parent records |
 | Source deletion/retention reconciliation | Not implemented |
 | Slack/Discord/email/other platform connectors | Not implemented |
