@@ -229,3 +229,8 @@ Slack currently documents two different rate tiers for these methods. Certain un
 The reader does not subscribe to the Events API and cannot reliably detect deletions or edits to old messages outside the selected time window. Deletion/retention reconciliation and event signature validation remain follow-on work.
 
 A separate Slack Web API token is required for local execution. The ChatGPT Slack integration credential is not available to this package. No live Slack ingestion has been performed by this implementation.
+
+
+### Slack adapter verification status
+
+CI run [50781381215](https://github.com/ACROWN-System/NOVA/actions/runs/50781381215) passed 371 NOVA unit tests. The Slack adapter's transport and ingestion behavior is tested using mocked Slack API responses; it has not yet made a live request using a separate Slack Web API token. Its live operation still requires a separately authorised token and an actual deployment or local CLI run. No Slack workspace data was imported by these tests.

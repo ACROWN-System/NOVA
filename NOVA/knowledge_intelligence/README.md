@@ -140,7 +140,7 @@ The adapter does not yet propagate source deletions or retention events into the
 
 The PR CI includes a bounded, branch-specific read-only smoke test against the public NOVA repository. It runs only after the full deterministic test job succeeds, uses an ephemeral Actions token with read-only permissions, and uses temporary runner storage. It does not persist or upload the local database or source records.
 
-See [the recorded qualification evidence](QUALIFICATION-2026-12-21.md): the latest tested implementation (commit ea88daa0b16ae953019f235a6116a0e4a5f8a456) passed 336 unit tests; the live two-page-per-stream check ingested 394 records and 210 relationships with zero GitHub write operations. The scan was deliberately partial (complete_scan=false), so it is not evidence of a full repository import.
+See [the recorded qualification evidence](QUALIFICATION-2026-12-21.md): the latest full PR CI implementation check (commit 70edf54f4eb3c1f60df2e32f9bb528f891f4c748) passed 371 tests. The same run's bounded GitHub smoke check ingested 394 records and 210 relationships with zero GitHub write operations. The scan was deliberately partial (complete_scan=false), so it is not evidence of a full repository import. The Slack adapter was tested with mock responses only; no live Slack API request was made.
 
 
 ## HSIAN federation and multi-platform integration

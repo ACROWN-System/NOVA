@@ -109,3 +109,16 @@ The Slack history/thread adapter now uses documented HTTP GET methods, exact con
 The restricted-tier default is one request per invocation, 15 objects per page and a checkpoint-persisted 60-second interval across invocations. A separate explicit `--verified-tier3` assertion is required before larger pages (up to 999) or zero interval are permitted. Legacy schema-1 Slack checkpoints remain readable; schema-2 checkpoints preserve the last request timestamp.
 
 The adapter has not yet been run against the user's Slack API token. It is therefore implementation-only and is **not live-qualified**. No Slack message data has been imported into NOVA by this adapter.
+
+
+## Slack reader and rate-tier guard qualification
+
+The Slack adapter, bounded CLI, GET transport, checkpoint cooldown and explicit Tier 3 controls were tested in PR CI run [50781381215](https://github.com/ACROWN-System/NOVA/actions/runs/50781381215), on implementation commit `70edf54f4eb3c1f60df2e32f9bb528f891f4c748`.
+
+- Python compilation passed.
+- Full NOVA test discovery: **371 tests passed**.
+- The isolated bounded public GitHub read-only smoke test passed: 394 records and 210 relationships; zero GitHub writes; two pages per stream; complete_scan=false by design.
+- New offline tests cover the Slack GET transport, fixed API host, token header handling, exact public/private/IM/MPIM scope mapping, bounded message excerpts/hashes, thread linking, cursor resume, stale cursor restart, 429 handling, private-by-default records, persistent cooldown across invocations, and the restricted-vs-verified-Tier-3 configuration.
+- The live Slack adapter was **not** run against a user token. No Slack messages were imported into NOVA. The ChatGPT Slack connector token cannot be exported to this repository.
+
+This qualification verifies deterministic behavior using mock Slack responses plus the existing live GitHub smoke job. It is not live Slack API qualification, and it does not qualify an Events API endpoint or a production webhook deployment.
