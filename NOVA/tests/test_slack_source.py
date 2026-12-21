@@ -221,6 +221,7 @@ class SlackSourceAdapterTests(unittest.TestCase):
             SlackPage({"ok": True, "messages": []}, {}),
         ])
         adapter = self.make_adapter(max_requests_per_run=2)
+        adapter.transport = transport
         list(adapter.iter_records(
             json.dumps({
                 "schema_version": 1,
