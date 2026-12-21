@@ -145,7 +145,7 @@ class TrustedGovernanceKey:
 
 @dataclass(frozen=True)
 class AuthorityMandate:
-    """Root-signed collective mandate defining eligible approvers and quorum."""
+    """Collectively root-signed mandate defining eligible approvers and quorum."""
 
     authority_ref: str
     entity_ref: str
@@ -154,11 +154,10 @@ class AuthorityMandate:
     minimum_approvals: int
     issued_at: datetime
     expires_at: datetime
-    root_key_id: str
-    signature: bytes
+    root_signatures: tuple[ApprovalSignature, ...]
 
     def __post_init__(self) -> None:
-        for field in ("authority_ref", "entity_ref", "root_key_id"):
+        for field in ("authority_ref", "entity_ref"):
             object.__setattr__(self, field, _identifier(getattr(self, field), field))
         scopes = tuple(sorted(set(_identifier(x, "scope") for x in self.scopes)))
         eligible = tuple(sorted(set(_identifier(x, "eligible_approver") for x in self.eligible_approvers)))
@@ -172,12 +171,18 @@ class AuthorityMandate:
         expires = _time(self.expires_at, "expires_at")
         if expires <= issued:
             raise ValueError("mandate expires_at must be later than issued_at.")
-        if not isinstance(self.signature, bytes) or not 1 <= len(self.signature) <= _MAX_SIGNATURE_BYTES:
-            raise ValueError("mandate signature must be bounded bytes.")
+        signatures = tuple(self.root_signatures)
+        if len(signatures) < 2 or any(not isinstance(x, ApprovalSignature) for x in signatures):
+            raise ValueError("mandate issuance requires at least two distinct governance-root signatures.")
+        if len({x.principal_id for x in signatures}) != len(signatures):
+            raise ValueError("mandate root signatures must come from distinct principals.")
+        if len({x.key_id for x in signatures}) != len(signatures):
+            raise ValueError("mandate root signatures must use distinct trusted keys.")
         object.__setattr__(self, "scopes", scopes)
         object.__setattr__(self, "eligible_approvers", eligible)
         object.__setattr__(self, "issued_at", issued)
         object.__setattr__(self, "expires_at", expires)
+        object.__setattr__(self, "root_signatures", signatures)
 
     def statement(self) -> dict:
         return {
@@ -188,7 +193,6 @@ class AuthorityMandate:
             "minimum_approvals": self.minimum_approvals,
             "issued_at": self.issued_at.isoformat(),
             "expires_at": self.expires_at.isoformat(),
-            "root_key_id": self.root_key_id,
         }
 
     def signing_bytes(self) -> bytes:
@@ -258,26 +262,30 @@ class ApprovalDecision:
 
 @dataclass(frozen=True)
 class GovernanceRevocation:
-    """Root-signed revocation of a mandate or approval decision reference."""
+    """A revocation requiring two distinct pinned governance-root signatures."""
 
     target_ref: str
     revoked_at: datetime
-    root_key_id: str
     reason_ref: str
-    signature: bytes
+    signatures: tuple[ApprovalSignature, ...]
 
     def __post_init__(self) -> None:
-        for field in ("target_ref", "root_key_id", "reason_ref"):
+        for field in ("target_ref", "reason_ref"):
             object.__setattr__(self, field, _identifier(getattr(self, field), field))
         object.__setattr__(self, "revoked_at", _time(self.revoked_at, "revoked_at"))
-        if not isinstance(self.signature, bytes) or not 1 <= len(self.signature) <= _MAX_SIGNATURE_BYTES:
-            raise ValueError("revocation signature must be bounded bytes.")
+        signatures = tuple(self.signatures)
+        if len(signatures) < 2 or any(not isinstance(x, ApprovalSignature) for x in signatures):
+            raise ValueError("revocation requires at least two distinct governance-root signatures.")
+        if len({x.principal_id for x in signatures}) != len(signatures):
+            raise ValueError("revocation signatures must come from distinct principals.")
+        if len({x.key_id for x in signatures}) != len(signatures):
+            raise ValueError("revocation signatures must use distinct trusted keys.")
+        object.__setattr__(self, "signatures", signatures)
 
     def statement(self) -> dict:
         return {
             "target_ref": self.target_ref,
             "revoked_at": self.revoked_at.isoformat(),
-            "root_key_id": self.root_key_id,
             "reason_ref": self.reason_ref,
         }
 
@@ -340,20 +348,35 @@ class HSIANGovernanceResolver:
         for item in revocations:
             if not isinstance(item, GovernanceRevocation):
                 raise GovernanceResolutionError("revocation bundle contains an invalid record.")
-            key = self._key(item.root_key_id, "root", now)
-            self._verify(key, item.signing_bytes(), item.signature)
+            self._verify_root_quorum(item.signatures, item.signing_bytes(), now)
             if item.revoked_at > now:
                 continue
             revoked.add(item.target_ref)
         return revoked
 
+    def _verify_root_quorum(self, signatures: tuple[ApprovalSignature, ...],
+                            message: bytes, now: datetime) -> tuple[str, ...]:
+        if len(signatures) < 2:
+            raise GovernanceResolutionError("two distinct governance-root signatures are required.")
+        principals: set[str] = set()
+        keys: set[str] = set()
+        for item in signatures:
+            if item.principal_id in principals or item.key_id in keys:
+                raise GovernanceResolutionError("governance-root signatures must use distinct principals and keys.")
+            key = self._key(item.key_id, "root", now)
+            if key.principal_id != item.principal_id:
+                raise GovernanceResolutionError("governance-root key does not match its principal reference.")
+            self._verify(key, message, item.signature)
+            principals.add(item.principal_id)
+            keys.add(item.key_id)
+        return tuple(sorted(principals))
+
     def verify_revocation(self, revocation: GovernanceRevocation, *, now: datetime) -> bool:
-        """Verify a root-signed revocation before a registry lifecycle change."""
+        """Verify a multi-root-signed revocation before a registry lifecycle change."""
         if not isinstance(revocation, GovernanceRevocation):
             raise GovernanceResolutionError("a signed GovernanceRevocation is required.")
         current = _time(now, "now")
-        key = self._key(revocation.root_key_id, "root", current)
-        self._verify(key, revocation.signing_bytes(), revocation.signature)
+        self._verify_root_quorum(revocation.signatures, revocation.signing_bytes(), current)
         if revocation.revoked_at > current:
             raise GovernanceResolutionError("revocation is not yet effective.")
         return True
@@ -385,8 +408,7 @@ class HSIANGovernanceResolver:
             revoked = self._verify_revocations(revocations, current)
             if mandate.authority_ref in revoked or decision.decision_ref in revoked:
                 raise GovernanceResolutionError("mandate or approval decision has been revoked.")
-            root = self._key(mandate.root_key_id, "root", current)
-            self._verify(root, mandate.signing_bytes(), mandate.signature)
+            self._verify_root_quorum(mandate.root_signatures, mandate.signing_bytes(), current)
             if not mandate.issued_at <= current < mandate.expires_at:
                 raise GovernanceResolutionError("collective authority mandate is outside its validity window.")
             if _APPROVAL_SCOPE not in mandate.scopes:
