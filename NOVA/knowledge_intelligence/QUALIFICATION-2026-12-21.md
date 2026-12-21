@@ -267,3 +267,17 @@ The local operating procedure is documented in `NOVA/knowledge_intelligence/LOCA
 - Discord remains a capability catalogue, not a live connector.
 - X remains a cost-gated capability catalogue. No X account, API request or paid credits have been activated.
 - No deployment, paid infrastructure, paid API, merge, or external write action was performed.
+
+
+## Final local-command and Windows DPAPI qualification — 2026-12-21
+
+The current PR head `23ea98c3196f9c5c0913709e041f10af5973414d` passed [GitHub Actions run 50797513921](https://github.com/ACROWN-System/NOVA/actions/runs/50797513921).
+
+- Python compilation and full NOVA suite: **438 tests passed**.
+- Windows DPAPI integration on `windows-latest`: **2 tests passed** using the real Windows CryptProtectData/CryptUnprotectData APIs. The tests verify a protected database can be reopened, that a sensitive marker does not appear in the stored file, and that the normal local `init`/`status` commands report `windows_dpapi_user`.
+- Unified CLI regression: platform command flags for Slack discovery and import are forwarded in order to their dedicated parsers.
+- Bounded live public GitHub smoke: **394 records**, **210 relationships**, two pages per stream, **zero write operations**; complete_scan=false intentionally.
+
+The current Windows-first local procedure is documented in `NOVA/knowledge_intelligence/LOCAL-OPERATIONS.md`. The local command defaults to a home-directory data path outside the repository. Windows uses per-user DPAPI-protected database snapshots; the local file is not portable to a different Windows user profile. The Windows Actions runner passed the real DPAPI test, but the user's own Windows 10 machine still needs its first local `init` and `status` run.
+
+The Slack account installation remains user-authorised and intentionally separate from repository CI: no Slack token is stored in this repository, and no live Slack message or DM history has yet been imported. The next operational action is to create/install a Slack workspace app with the user-token scopes in the local operations guide, then run metadata-only DM discovery and select the exact conversation IDs for bounded import. No public webhook or background sync is required for this first local test.
