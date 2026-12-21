@@ -230,3 +230,40 @@ Official documentation reviewed:
 The pricing page also documents an "Owned Reads" rate of US$0.001/resource for eligible reads of the developer app owner's own account, conditional on both the endpoint user ID and developer-app-owner identity matching. NOVA's catalog does not assume this eligibility or a discounted rate.
 
 This is not live X API qualification. The cost gate is intentionally unpopulated by default, so the capability catalog cannot authorize use in the current no-paid-resource budget.
+
+
+## Windows-first local operational qualification — current branch head
+
+The current PR head is `082972671abd8c6b29e89e2d34c678744a2c5a2d`. Its latest PR qualification is [GitHub Actions run 50796644595](https://github.com/ACROWN-System/NOVA/actions/runs/50796644595).
+
+| Check | Result |
+| --- | --- |
+| Python compilation and full NOVA unit suite | Passed; **434 tests** |
+| Real Windows DPAPI integration | Passed on `windows-latest` |
+| Bounded live GitHub read-only smoke | Passed; 394 records, 210 relationships, two pages per stream, zero write operations |
+| PR state | Open, draft, unmerged |
+
+### Local command surface
+
+The new unified local command is `python -m NOVA.knowledge_intelligence.cli`. It provides `init`, `status`, `search`, `discover-slack`, `import-slack`, `import-github`, and `maintain`. The default local store is under the current user's home directory, outside the Git checkout.
+
+On Windows, the local CLI, GitHub importer, Slack importer and retention maintenance now select `DPAPIEncryptedKnowledgeStore` automatically. The database is kept in a SQLite in-memory connection while the process is running and saved as an authenticated Windows DPAPI-protected blob on close. The Windows integration job used the real Windows CryptProtectData/CryptUnprotectData APIs, verified a sensitive marker was absent from the stored file, then reopened and read the record under the same runner user profile.
+
+The DPAPI qualification proves this integration on the GitHub Windows runner. The user's own Windows 10 machine has not yet run the command. DPAPI data is tied to the Windows user profile; moving the encrypted file to another Windows account or computer is not a supported migration. The system does not currently provide cross-account recovery. As with other user-scoped local protections, this does not protect an unlocked account from software already running as that user.
+
+On non-Windows hosts, the factory intentionally falls back to ordinary SQLite unless encryption is explicitly requested with a suitable protector. Do not use the non-Windows fallback to persist sensitive private conversations without separately protected storage.
+
+### Slack DM activation path
+
+The repository now has a distinct, metadata-only DM discovery command requiring a Slack user token and `im:read`/`mpim:read`, plus a bounded importer requiring `im:history`/`mpim:history`. User DM import rejects bot-token prefixes. The CLI can prompt for a token without echoing it or storing it in the repository. Slack imports default to a 30-day local TTL; indefinite retention requires an explicit opt-in.
+
+The local operating procedure is documented in `NOVA/knowledge_intelligence/LOCAL-OPERATIONS.md`. This branch does not contain a Slack token and no Slack message history was imported. To qualify a real workspace integration, the user must create/install a workspace Slack app with the required user-token scopes, then run the local discovery and exact-conversation import commands. No DM IDs or source messages are inferred or imported automatically.
+
+### Current limits
+
+- The actual DPAPI integration was verified on a Windows GitHub runner, not yet on the user's own laptop.
+- The Slack code path remains awaiting a separately installed user-token app and first real, selected-conversation import.
+- Slack polling is deliberately bounded by the current conservative request budget; no background daemon or public webhook is deployed.
+- Discord remains a capability catalogue, not a live connector.
+- X remains a cost-gated capability catalogue. No X account, API request or paid credits have been activated.
+- No deployment, paid infrastructure, paid API, merge, or external write action was performed.
