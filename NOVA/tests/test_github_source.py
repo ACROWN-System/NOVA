@@ -32,9 +32,10 @@ class FakeTransport:
             page = int(params["page"][0])
         elif "after" in params:
             page = int(params["after"][0].rsplit("-", 1)[-1]) + 1
-        elif "since" in params:
-            cursor_time = datetime.fromisoformat(params["since"][0].replace("Z", "+00:00"))
-            page = cursor_time.minute // 10 + 2
+        elif params.get("since") == ["2026-12-21T11:00:00Z"]:
+            page = 2
+        elif params.get("since") == ["2026-12-21T11:10:00Z"]:
+            page = 3
         else:
             page = 1
         response = self.routes.get((parsed.path, page), GitHubPage([], {}))
