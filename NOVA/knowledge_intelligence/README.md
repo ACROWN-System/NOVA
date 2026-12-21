@@ -19,7 +19,7 @@ This package is the source-independent implementation of the Global Knowledge In
 - providers.py — model-neutral interface for future embedding providers; it makes no network calls.
 - federation.py — entity representations, directed relationships, explicit access grants, and entity-specific access contexts.
 - connectors.py — platform capability manifests, exact resource allowlists, provider-scope checks, NOVA operation gates, expiry, and confirmation controls.
-- profiles.py — optional human/entity profiles with per-field visibility and verified external-account link records.
+- profiles.py — optional human/entity profiles with per-field visibility and verified external-account link records.\n- representative.py — exact-match selection of pre-authored response rules with explicit scope, time, authority-reference, and approval-reference gates.
 
 ## Read-only GitHub ingestion
 
@@ -318,3 +318,18 @@ the explicit Slack import procedure, search, and local retention maintenance.
 
 On Windows the local console and source-import commands use an authenticated Windows DPAPI
 snapshot by default. The encrypted database is tied to the current Windows user profile.
+
+
+## Deterministic representative response selection
+
+`representative.py` is the first bounded GOFAI response-selection component. It selects an already-authored response only when all of the following hold:
+
+- the incoming query exactly matches a registered trigger phrase after whitespace and case normalisation;
+- the rule is marked approved and is within its effective/expiry window;
+- the caller has every required access scope;
+- the rule's authority reference appears in the caller-supplied authorised-authority set;
+- the rule's approval reference appears in the caller-supplied approved-decision set.
+
+The selector returns the authored response unchanged, together with its rule, authority, and approval references. It does not draft, paraphrase, infer policy, send messages, or claim to speak as an independent NOVA entity. No match, missing authority/approval, expired rule, or conflicting answer returns an escalation outcome.
+
+**Important trust boundary:** the authority and approval sets must be supplied by a separately verified governance resolver. This selector checks those references against the supplied sets; it does not authenticate the resolver, establish collective legitimacy, or decide who has authority to approve a position. Until that resolver and durable rule lifecycle are implemented and qualified, this module is a deterministic selection primitive, not a production communication authority.
