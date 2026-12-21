@@ -43,6 +43,7 @@ jobs:
         run: |
           python - <<'PY'
           import json
+          import os
           from NOVA.knowledge_intelligence import (
               GitHubSourceAdapter,
               SQLiteKnowledgeStore,
@@ -53,7 +54,7 @@ jobs:
           adapter = GitHubSourceAdapter(
               "ACROWN-System/NOVA",
               transport=UrllibGitHubTransport(
-                  token=__import__("os").environ["GITHUB_TOKEN"],
+                  token=os.environ["GITHUB_TOKEN"],
                   timeout_seconds=15,
                   max_response_bytes=8 * 1024 * 1024,
               ),
