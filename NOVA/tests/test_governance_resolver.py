@@ -9,8 +9,10 @@ from NOVA.knowledge_intelligence.governance import (
     ApprovalSignature,
     AuthorityMandate,
     GovernanceRevocation,
+    GovernanceStatusSnapshot,
     HSIANGovernanceResolver,
     TrustedGovernanceKey,
+    governance_revocations_digest,
     response_rule_digest,
 )
 from NOVA.knowledge_intelligence.representative import ResponseRule
@@ -81,6 +83,7 @@ class GovernanceResolverTests(unittest.TestCase):
             status="approved",
             issued_at=NOW - timedelta(minutes=5),
             expires_at=NOW + timedelta(days=2),
+            evidence_refs=("evidence:hsian:response-policy:1",),
             signatures=(
                 ApprovalSignature("principal:a", "key:a", b"0" * 64),
                 ApprovalSignature("principal:b", "key:b", b"0" * 64),
@@ -97,11 +100,32 @@ class GovernanceResolverTests(unittest.TestCase):
             ),
         )
 
+    def make_snapshot(self, revocations=()):
+        snapshot = GovernanceStatusSnapshot(
+            snapshot_ref="snapshot:governance:1",
+            issued_at=NOW - timedelta(seconds=60),
+            expires_at=NOW + timedelta(seconds=240),
+            revocations_digest=governance_revocations_digest(revocations),
+            signatures=(
+                ApprovalSignature("principal:root", "key:root", b"0" * 64),
+                ApprovalSignature("principal:root-two", "key:root-two", b"0" * 64),
+            ),
+        )
+        message = snapshot.signing_bytes()
+        return replace(snapshot, signatures=(
+            ApprovalSignature("principal:root", "key:root",
+                              self.verifier.sign(self.keys[0].public_key, message)),
+            ApprovalSignature("principal:root-two", "key:root-two",
+                              self.verifier.sign(self.keys[1].public_key, message)),
+        ))
+
     def resolve(self, **overrides):
         args = {
             "rule": self.rule,
             "mandates": (self.mandate,),
             "decisions": (self.decision,),
+            "status_snapshot": self.make_snapshot(),
+            "revocations": (),
             "now": NOW,
         }
         args.update(overrides)
@@ -251,7 +275,8 @@ class GovernanceResolverTests(unittest.TestCase):
                                   self.verifier.sign(self.keys[1].public_key, message)),
             ),
         )
-        result = self.resolve(revocations=(revocation,))
+        snapshot = self.make_snapshot((revocation,))
+        result = self.resolve(revocations=(revocation,), status_snapshot=snapshot)
         self.assertFalse(result.authorised)
         self.assertIn("revoked", result.reason)
 
@@ -265,7 +290,8 @@ class GovernanceResolverTests(unittest.TestCase):
                 ApprovalSignature("principal:root-two", "key:root-two", b"X" * 64),
             ),
         )
-        result = self.resolve(revocations=(revocation,))
+        snapshot = self.make_snapshot((revocation,))
+        result = self.resolve(revocations=(revocation,), status_snapshot=snapshot)
         self.assertFalse(result.authorised)
         self.assertIn("signature is invalid", result.reason)
 
