@@ -361,8 +361,17 @@ root principals are required to issue a mandate or revocation. The resolver requ
 `minimum_root_signatures` setting, provisioned with the root-key policy. A
 principal cannot hold both root and response-approver roles in one resolver
 trust set. The mandate separately specifies eligible approvers and the
-rule-approval quorum. Neither threshold is inferred from key count. The code does not invent the HSIAN constitution, appoint real
-approvers, or decide whether a proposed root-key ceremony is legitimate.
+rule-approval quorum. Neither threshold is inferred from key count.
+
+The status snapshot has a maximum five-minute lifetime. The resolver does not
+persist a monotonic last-seen snapshot sequence or fetch the authoritative
+status feed itself. A previously signed snapshot can therefore be replayed
+until its expiry. Production revocation freshness requires an independently
+operated current-snapshot source plus durable anti-rollback state; this
+implementation does not claim instantaneous revocation.
+
+The code does not invent the HSIAN constitution, appoint real approvers, or
+decide whether a proposed root-key ceremony is legitimate.
 
 **No production trust roots, real approval signatures, or governance key
 ceremony are currently configured.** Until independently provisioned trust
