@@ -72,8 +72,8 @@ class SlackPage:
 
 
 class SlackTransport(Protocol):
-    def post(self, method: str, params: Mapping[str, str]) -> SlackPage:
-        """Perform one authenticated, read-only Slack Web API request."""
+    def get(self, method: str, params: Mapping[str, str]) -> SlackPage:
+        """Perform one authenticated, read-only Slack Web API GET request."""
         ...
 
 
@@ -251,23 +251,20 @@ class UrllibSlackTransport:
             raise RuntimeError(f"Required Slack token environment variable {name!r} is not set.")
         return cls(token, timeout_seconds=timeout_seconds, max_response_bytes=max_response_bytes)
 
-    def post(self, method: str, params: Mapping[str, str]) -> SlackPage:
+    def get(self, method: str, params: Mapping[str, str]) -> SlackPage:
         if not isinstance(method, str) or not re.fullmatch(r"[a-z.]{1,100}", method):
             raise ValueError("Slack Web API method name is invalid.")
         if not self._token:
             raise PermissionError("An explicit Slack API token is required for this read operation.")
-        url = f"{SLACK_API_BASE}/{method}"
-        body = urlencode(dict(params)).encode("utf-8")
+        url = f"{SLACK_API_BASE}/{method}?{urlencode(dict(params))}"
         request = Request(
             url,
-            data=body,
             headers={
                 "Authorization": f"Bearer {self._token}",
-                "Content-Type": "application/x-www-form-urlencoded",
                 "Accept": "application/json",
                 "User-Agent": "NOVA-Knowledge-Intelligence/1.0",
             },
-            method="POST",
+            method="GET",
         )
         try:
             with urlopen(request, timeout=self._timeout) as response:
@@ -354,10 +351,12 @@ class SlackSourceAdapter:
             raise ValueError(f"stored_text_limit must be between 1 and {MAX_TEXT_BYTES}.")
         if isinstance(excerpt_limit, bool) or not isinstance(excerpt_limit, int) or not 1 <= excerpt_limit <= stored_text_limit:
             raise ValueError("excerpt_limit must be between 1 and stored_text_limit.")
-        if not hasattr(transport, "post"):
-            raise TypeError("transport must implement post(method, params).")
+        if not hasattr(transport, "get"):
+            raise TypeError("transport must implement get(method, params).")
 
         provider_scopes = AccessContext(frozenset(granted_provider_scopes)).granted_scopes
+        if not provider_scopes:
+            raise ValueError("granted_provider_scopes must contain at least one verified Slack scope.")
         required_provider_scopes = {ref.provider_scope for ref in refs}
         required_provider_scopes.update(ref.provider_scope for ref in thread_refs)
         missing = required_provider_scopes - provider_scopes
@@ -405,10 +404,12 @@ class SlackSourceAdapter:
     def _parse_checkpoint(self, checkpoint: str | None) -> tuple[set[str], dict[str, str]]:
         if checkpoint is None:
             return set(), {}
-        if not isinstance(checkpoint, str) or not checkpoint.strip():
+        if not isinstance(checkpoint, str):
             raise ValueError("Slack checkpoint must be None or a non-empty JSON string.")
         if len(checkpoint.encode("utf-8")) > MAX_CHECKPOINT_BYTES:
             raise ValueError(f"Slack checkpoint exceeds the {MAX_CHECKPOINT_BYTES}-byte limit.")
+        if not checkpoint.strip():
+            raise ValueError("Slack checkpoint must be None or a non-empty JSON string.")
         try:
             payload = json.loads(checkpoint, object_pairs_hook=_checkpoint_pairs)
         except ValueError:
@@ -590,7 +591,7 @@ class SlackSourceAdapter:
                 params = self._params(resource, cursor)
                 requests_used += 1
                 try:
-                    page = self.transport.post(method, params)
+                    page = self.transport.get(method, params)
                 except SlackAPIError as exc:
                     if exc.error == "invalid_cursor" and cursor and not restarted_invalid_cursor:
                         cursor = None

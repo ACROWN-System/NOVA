@@ -21,27 +21,28 @@ class SlackTransportTests(unittest.TestCase):
                     self.headers[key] = value
         return Response(body)
 
-    def test_posts_to_fixed_slack_api_host_and_keeps_token_out_of_url(self):
+    def test_gets_from_fixed_slack_api_host_and_keeps_token_out_of_url(self):
         seen = {}
 
         def fake_urlopen(request, timeout):
             seen["url"] = request.full_url
             seen["method"] = request.get_method()
             seen["headers"] = {key.lower(): value for key, value in request.header_items()}
-            seen["body"] = request.data.decode("utf-8")
+            seen["body"] = request.data
             seen["timeout"] = timeout
             return self.response(b'{"ok":true,"messages":[]}')
 
         client = UrllibSlackTransport("xoxp-secret-value", timeout_seconds=7)
         with patch("NOVA.knowledge_intelligence.slack_source.urlopen", fake_urlopen):
-            result = client.post("conversations.history", {"channel": "C123ABC456"})
+            result = client.get("conversations.history", {"channel": "C123ABC456"})
 
         self.assertEqual(result.data["messages"], [])
         self.assertEqual(seen["url"], "https://slack.com/api/conversations.history")
-        self.assertEqual(seen["method"], "POST")
+        self.assertEqual(seen["method"], "GET")
         self.assertEqual(seen["headers"]["authorization"], "Bearer xoxp-secret-value")
         self.assertNotIn("xoxp-secret-value", seen["url"])
-        self.assertIn("channel=C123ABC456", seen["body"])
+        self.assertIn("channel=C123ABC456", seen["url"])
+        self.assertIsNone(seen["body"])
         self.assertEqual(seen["timeout"], 7)
 
     def test_api_errors_are_sanitized_and_rate_limit_header_is_preserved(self):
@@ -54,7 +55,7 @@ class SlackTransportTests(unittest.TestCase):
         client = UrllibSlackTransport("xoxp-secret-value")
         with patch("NOVA.knowledge_intelligence.slack_source.urlopen", fake_urlopen):
             with self.assertRaises(SlackAPIError) as caught:
-                client.post("conversations.history", {"channel": "C123ABC456"})
+                client.get("conversations.history", {"channel": "C123ABC456"})
         self.assertEqual(caught.exception.status, 429)
         self.assertEqual(caught.exception.retry_after, "60")
         self.assertNotIn("secret", str(caught.exception))
@@ -67,14 +68,14 @@ class SlackTransportTests(unittest.TestCase):
             lambda request, timeout: self.response(b'{"ok":false,"error":"invalid_auth"}'),
         ):
             with self.assertRaisesRegex(SlackAPIError, "invalid_auth"):
-                client.post("conversations.history", {"channel": "C123ABC456"})
+                client.get("conversations.history", {"channel": "C123ABC456"})
 
         with patch(
             "NOVA.knowledge_intelligence.slack_source.urlopen",
             lambda request, timeout: self.response(b"x" * 1025),
         ):
             with self.assertRaisesRegex(RuntimeError, "byte limit"):
-                client.post("conversations.history", {"channel": "C123ABC456"})
+                client.get("conversations.history", {"channel": "C123ABC456"})
 
     def test_token_lookup_is_explicit_and_environment_name_is_validated(self):
         with patch.dict("os.environ", {}, clear=True):

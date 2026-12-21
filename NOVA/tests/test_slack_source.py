@@ -23,7 +23,7 @@ class FakeSlackTransport:
         self.responses = list(responses or [])
         self.requests = []
 
-    def post(self, method, params):
+    def get(self, method, params):
         self.requests.append((method, dict(params)))
         if not self.responses:
             return SlackPage({"ok": True, "messages": []}, {})
@@ -45,13 +45,16 @@ def slack_message(ts="1797850000.000001", text="A useful project decision.", **e
 
 class SlackSourceAdapterTests(unittest.TestCase):
     def make_adapter(self, responses=None, **kwargs):
+        options = {
+            "oldest": "2026-12-20T00:00:00Z",
+            "transport": FakeSlackTransport(responses),
+            "granted_provider_scopes": ("channels:history",),
+            "now_factory": lambda: NOW,
+        }
+        options.update(kwargs)
         return SlackSourceAdapter(
             [SlackConversationRef("C123ABC456", "public_channel")],
-            oldest="2026-12-20T00:00:00Z",
-            transport=FakeSlackTransport(responses),
-            granted_provider_scopes=("channels:history",),
-            now_factory=lambda: NOW,
-            **kwargs,
+            **options,
         )
 
     def test_reads_only_explicit_conversation_with_bounded_time_window(self):
