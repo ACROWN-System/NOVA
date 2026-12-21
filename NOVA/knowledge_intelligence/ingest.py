@@ -1,0 +1,70 @@
+"""Source-neutral ingestion boundary for NOVA knowledge adapters.
+
+Adapters must emit compact, provenance-bearing KnowledgeRecord objects. They
+must not copy whole private transcripts into the index as a default behavior.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Iterable, Protocol
+
+from .records import KnowledgeRecord
+from .store import SQLiteKnowledgeStore
+
+
+class KnowledgeSourceAdapter(Protocol):
+    """Minimal adapter contract for GitHub, Slack, forums and future sources."""
+
+    source_platform: str
+
+    def iter_records(self, checkpoint: str | None = None) -> Iterable[KnowledgeRecord]:
+        """Yield normalized knowledge records from an authorized source scope."""
+        ...
+
+
+@dataclass(frozen=True)
+class IngestResult:
+    inserted: int
+    unchanged: int
+
+
+def ingest_records(
+    records: Iterable[KnowledgeRecord], store: SQLiteKnowledgeStore
+) -> IngestResult:
+    """Idempotently ingest normalized records without altering source evidence."""
+    inserted = 0
+    unchanged = 0
+    for record in records:
+        if not isinstance(record, KnowledgeRecord):
+            raise TypeError("source adapters must yield KnowledgeRecord instances.")
+        if store.put_record(record):
+            inserted += 1
+        else:
+            unchanged += 1
+    return IngestResult(inserted=inserted, unchanged=unchanged)
+
+
+def ingest_from_adapter(
+    adapter: KnowledgeSourceAdapter,
+    store: SQLiteKnowledgeStore,
+    *,
+    checkpoint: str | None = None,
+) -> IngestResult:
+    """Ingest one explicitly supplied adapter batch; no connector is auto-run."""
+    platform = getattr(adapter, "source_platform", None)
+    if not isinstance(platform, str) or not platform.strip():
+        raise ValueError("adapter must declare a non-empty source_platform.")
+    records = adapter.iter_records(checkpoint)
+
+    def validated_records() -> Iterable[KnowledgeRecord]:
+        for record in records:
+            if not isinstance(record, KnowledgeRecord):
+                raise TypeError("source adapters must yield KnowledgeRecord instances.")
+            if record.source_platform != platform:
+                raise ValueError(
+                    "record source_platform does not match the adapter declaration."
+                )
+            yield record
+
+    return ingest_records(validated_records(), store)
