@@ -3,6 +3,7 @@
 from .compact import decode_compact, encode_compact
 from .connectors import CapabilitySpec, ConnectorAuthorization, ConnectorManifest, ConnectorRegistry, authorize_connector_operation
 from .federation import EntityAccessGrant, EntityRelationship, EntityRepresentation, build_federated_access_context
+from .governance import ApprovalDecision, ApprovalSignature, AuthorityMandate, Ed25519SignatureVerifier, GovernanceRevocation, HSIANGovernanceResolver, TrustedGovernanceKey
 from .profiles import ExternalAccountLink, ProfileField, SubjectProfile
 from .ingest import IngestResult, KnowledgeRelation, KnowledgeSourceAdapter, ingest_from_adapter, ingest_records
 from .github_source import GitHubAPIError, GitHubPage, GitHubSourceAdapter, GitHubTransport, UrllibGitHubTransport
@@ -23,6 +24,13 @@ __all__ = [
     "ConnectorManifest",
     "ConnectorRegistry",
     "authorize_connector_operation",
+    "ApprovalDecision",
+    "ApprovalSignature",
+    "AuthorityMandate",
+    "Ed25519SignatureVerifier",
+    "GovernanceRevocation",
+    "HSIANGovernanceResolver",
+    "TrustedGovernanceKey",
     "EntityAccessGrant",
     "EntityRelationship",
     "EntityRepresentation",
