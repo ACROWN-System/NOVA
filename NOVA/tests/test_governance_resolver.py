@@ -91,9 +91,9 @@ class GovernanceResolverTests(unittest.TestCase):
             decision,
             signatures=(
                 ApprovalSignature("principal:a", "key:a",
-                                  self.verifier.sign(self.keys[1].public_key, message)),
-                ApprovalSignature("principal:b", "key:b",
                                   self.verifier.sign(self.keys[2].public_key, message)),
+                ApprovalSignature("principal:b", "key:b",
+                                  self.verifier.sign(self.keys[3].public_key, message)),
             ),
         )
 
@@ -122,7 +122,10 @@ class GovernanceResolverTests(unittest.TestCase):
         self.assertIn("exact response rule", result.reason)
 
     def test_invalid_root_signature_fails_closed(self):
-        invalid = replace(self.mandate, signature=b"X" * 64)
+        invalid = replace(self.mandate, root_signatures=(
+            ApprovalSignature("principal:root", "key:root", b"X" * 64),
+            self.mandate.root_signatures[1],
+        ))
         result = self.resolve(mandates=(invalid,))
         self.assertFalse(result.authorised)
         self.assertIn("signature is invalid", result.reason)
@@ -179,7 +182,7 @@ class GovernanceResolverTests(unittest.TestCase):
             self.decision,
             signatures=(
                 ApprovalSignature("principal:a", "key:b",
-                                  self.verifier.sign(self.keys[2].public_key, self.decision.signing_bytes())),
+                                  self.verifier.sign(self.keys[3].public_key, self.decision.signing_bytes())),
                 self.decision.signatures[1],
             ),
         )
@@ -195,7 +198,7 @@ class GovernanceResolverTests(unittest.TestCase):
             signatures=tuple(
                 ApprovalSignature(x.principal_id, x.key_id,
                                   self.verifier.sign(
-                                      self.keys[1 if x.principal_id == "principal:a" else 2].public_key,
+                                      self.keys[2 if x.principal_id == "principal:a" else 3].public_key,
                                       message,
                                   ))
                 for x in invalid.signatures
@@ -296,8 +299,10 @@ class GovernanceResolverTests(unittest.TestCase):
                 minimum_approvals=1,
                 issued_at=NOW,
                 expires_at=NOW + timedelta(days=1),
-                root_key_id="key:root",
-                signature=b"0" * 64,
+                root_signatures=(
+                    ApprovalSignature("principal:root", "key:root", b"0" * 64),
+                    ApprovalSignature("principal:root-two", "key:root-two", b"0" * 64),
+                ),
             )
 
 
