@@ -357,10 +357,11 @@ real cryptographic qualification.
 Public trust-anchor keys must be pinned through an independently controlled
 HSIAN key-provisioning process. They must never be accepted from the same
 mandate/decision bundle they are used to verify. At least two distinct pinned
-root principals are required to issue a mandate or revocation. The resolver requires an explicit `minimum_root_signatures` setting,
-provisioned with the pinned root-key policy; the mandate separately specifies
-eligible approvers and the rule-approval quorum. Neither threshold is inferred
-from key count. The code does not invent the HSIAN constitution, appoint real
+root principals are required to issue a mandate or revocation. The resolver requires an explicit pinned `expected_entity_ref` and
+`minimum_root_signatures` setting, provisioned with the root-key policy. A
+principal cannot hold both root and response-approver roles in one resolver
+trust set. The mandate separately specifies eligible approvers and the
+rule-approval quorum. Neither threshold is inferred from key count. The code does not invent the HSIAN constitution, appoint real
 approvers, or decide whether a proposed root-key ceremony is legitimate.
 
 **No production trust roots, real approval signatures, or governance key
