@@ -388,12 +388,14 @@ class HSIANGovernanceResolver:
         trusted_keys: Iterable[TrustedGovernanceKey],
         verifier: SignatureVerifier,
         *,
+        expected_entity_ref: str,
         minimum_root_signatures: int,
     ):
         if verifier is None or not callable(getattr(verifier, "verify", None)):
             raise TypeError("a cryptographic signature verifier is required.")
         if type(minimum_root_signatures) is not int or minimum_root_signatures < 2:
             raise ValueError("minimum_root_signatures must be an integer of at least 2.")
+        self.expected_entity_ref = _identifier(expected_entity_ref, "expected_entity_ref")
         self.minimum_root_signatures = minimum_root_signatures
         keys = tuple(trusted_keys)
         if not keys or any(not isinstance(x, TrustedGovernanceKey) for x in keys):
@@ -402,6 +404,10 @@ class HSIANGovernanceResolver:
             raise ValueError("trusted key IDs must be unique.")
         if len({x.public_key for x in keys}) != len(keys):
             raise ValueError("trusted public keys must be unique; one key cannot represent multiple principals or roles.")
+        root_principals = {x.principal_id for x in keys if x.role == "root"}
+        approver_principals = {x.principal_id for x in keys if x.role == "approver"}
+        if root_principals.intersection(approver_principals):
+            raise ValueError("governance-root and response-approver roles must be held by distinct principals.")
         self._keys = {x.key_id: x for x in keys}
         self._verifier = verifier
 
@@ -518,6 +524,8 @@ class HSIANGovernanceResolver:
             if rule.rule_id in revoked or mandate.authority_ref in revoked or decision.decision_ref in revoked:
                 raise GovernanceResolutionError("mandate or approval decision has been revoked.")
             self._verify_root_quorum(mandate.root_signatures, mandate.signing_bytes(), current)
+            if mandate.entity_ref != self.expected_entity_ref:
+                raise GovernanceResolutionError("mandate entity does not match the resolver's pinned HSIAN entity.")
             if not mandate.issued_at <= current < mandate.expires_at:
                 raise GovernanceResolutionError("collective authority mandate is outside its validity window.")
             if _APPROVAL_SCOPE not in mandate.scopes:
