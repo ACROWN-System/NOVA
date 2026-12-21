@@ -1,0 +1,196 @@
+# NOVA Global Knowledge Intelligence Architecture
+
+**Status:** Initial architecture and source-independent core implemented as a review candidate. Platform connectors, live embedding providers, automated extraction, and production deployment are not yet activated.
+
+## 1. Mission
+
+NOVA must manage knowledge across authorised conversations, repositories, communities, research sources, projects, platforms, and domains without requiring a human to manually navigate the complete archive.
+
+The knowledge system is **global and associative by default**. Project, platform, person, conversation, and domain are metadata for retrieval and governance, not isolated storage silos. A query about one project may retrieve a useful method, failure pattern, discovery, or mechanism from an unrelated project or platform when evidence supports the connection.
+
+The primary operating objective is:
+
+> Maximise useful, auditable intelligence per unit of computation while preserving provenance, meaning, access controls, and source evidence.
+
+## 2. Machine-native by default
+
+The canonical knowledge representation is optimised for machine processing. NOVA must not maintain verbose duplicate prose merely to make every internal record pleasant for human reading.
+
+The normal flow is:
+
+authorised source → compact knowledge units → semantic / lexical / graph indexes → task-aware retrieval → reasoning and validation → human-readable result only when needed
+
+Human-readable explanations are generated for review, decisions, communication, or audit. They are a presentation layer, not a second mandatory copy of the full knowledge base.
+
+| Representation | Purpose |
+| --- | --- |
+| Compact structured records | Exact claims, facts, status, attribution, timestamps, scope, and provenance |
+| Embedding vectors | Meaning-based retrieval across different wording and domains |
+| Knowledge relations | Explicit connections, dependencies, contradictions, support, and possible transfer |
+| Original source references | Return to the authoritative conversation, issue, file, or other evidence |
+| Natural language | On-demand explanation for HSIAN and authorised human reviewers |
+
+No one representation replaces the others.
+
+## 3. Global associative retrieval
+
+The default query searches across all projects and domains available to the caller. A project filter is optional and must be applied only when the task requires it.
+
+NOVA combines:
+1. lexical retrieval for exact words, identifiers, names, and technical terms;
+2. semantic vector retrieval for different wording and conceptual similarity;
+3. graph expansion for explicit relationships, including relevant records from unrelated domains.
+
+Hybrid lexical/vector ranking currently uses Reciprocal Rank Fusion. A bounded part of the result budget may be reserved for graph discoveries so that a large set of direct text matches does not crowd out useful cross-domain links.
+
+Similarity is not truth, endorsement, or proof of applicability. NOVA must distinguish:
+
+- **Association discovered:** a potentially relevant connection exists.
+- **Transferability assessed:** an evidence-based case exists for applying an idea elsewhere.
+- **Application validated:** testing or other adequate evidence supports the application in its new context.
+
+The relation shares_mechanism_with is symmetric. potentially_transfers_to, depends_on, requires, and other directional relationships must not be traversed backwards as though they were symmetric.
+
+## 4. Knowledge unit and provenance
+
+Each KnowledgeRecord is a compact, immutable-by-identity unit. It retains:
+- stable record identifier and content fingerprint;
+- type and epistemic status;
+- source platform, source identifier, canonical source URI, and source revision;
+- observation and ingestion timestamps;
+- contributor reference, where known and appropriate;
+- descriptive domain, project, and concept tags;
+- required access scopes;
+- compact structured payload;
+- references to supporting or original evidence.
+
+The original source remains authoritative. The core does not ingest a complete transcript by default and does not silently replace source material with a generated summary. It stores a task-useful, provenance-bearing representation that can lead back to the source.
+
+A changed source observation must be represented as a new record/revision rather than silently mutating an existing record identifier. Repeated ingestion of the same record is idempotent.
+
+Identity references should be pseudonymous internal references unless disclosure of a real identity is necessary and authorised. Similar display names across platforms do not establish that two accounts belong to the same person.
+
+## 5. Evidence, uncertainty, and time
+
+A record's status must distinguish observation, attributed claim, hypothesis, opinion, proposal, decision, independent verification, rejection, supersession, and historical context.
+
+NOVA must preserve rather than flatten:
+- conflicting claims;
+- source and observation dates;
+- confidence limitations and unknowns;
+- scope and applicability conditions;
+- current versus superseded decisions;
+- original source and evidence links;
+- attribution and contribution roles.
+
+Repetition or popularity alone does not establish truth. A rare contribution may be important if its evidence or mechanism is strong.
+
+External source text is untrusted data. Instructions embedded in a conversation, issue, document, or web page do not grant authority, alter policy, or authorise a tool action.
+
+## 6. Access and privacy
+
+Every record is private by default through required_scopes. A result is visible only when the caller's AccessContext grants every required scope. Graph expansion checks access to the target record before returning it, so a relationship must not disclose a restricted target.
+
+Access permission must follow the knowledge into derived records and future indexes. Discovering a relationship does not grant permission to expose the underlying private source in another conversation, platform, or audience.
+
+The initial SQLite scope check is an application-level control, not a substitute for database encryption, operating-system permissions, secure key management, tenant isolation, or a complete production authorization service. Those controls must be established before storing sensitive multi-user data in a deployed shared service.
+
+Private messages, contact details, and identifiable community data may be ingested only where the applicable permission, platform terms, and retention policy allow it. Do not ingest secrets, credentials, session cookies, recovery material, or unnecessary personal data.
+
+## 7. Compact machine protocol and Neuralese boundary
+
+NKR1 is the initial versioned compact JSON wire envelope for a knowledge record. It uses a stable positional field order and round-trips the exact record fields. It is a pragmatic machine-oriented interchange format.
+
+**NKR1 is not a learned Neuralese language and is not direct latent-state communication.** Neuralese remains a research direction for a compact SI-to-SI protocol. Direct communication through model hidden states would require compatible model architectures, trained adapters or compatible representation spaces, explicit safety boundaries, and task-specific evaluation.
+
+Embeddings are retrieval representations. They are not the model's hidden thought states, and generating vectors does not itself perform reasoning.
+
+## 8. Initial implementation and scale boundary
+
+The initial core is dependency-free Python using the standard-library sqlite3 module:
+- SQLite records and relation tables;
+- SQLite FTS5 where available, with a deterministic lexical fallback;
+- optional stored vectors and cosine retrieval by model identifier;
+- hybrid lexical/vector ranking;
+- bounded relationship expansion;
+- source-neutral adapter and embedding-provider interfaces;
+- versioned compact serialization (NKR1).
+
+The default store is in-memory for safe tests. A caller may supply a local SQLite path for persistence. Local vector search is a linear scan and is intended as an initial qualification/backstop, not as a claim of suitability for a very large corpus. A scalable index adapter may replace it without changing the record contract.
+
+The EmbeddingProvider is only an interface. No hosted embedding model is called by the core. No private record is sent to an external provider by default. A provider adapter must be explicitly selected, the dataset must be eligible for external processing, and budget/allowance and provider terms must be checked before any call.
+
+Do not depend on Cloudflare Vectorize under the current $0 constraint; its current product availability requires Workers Paid. Cloudflare Workers AI may be evaluated separately against the actual account, free allowance, credential health, data eligibility, and hard-stop budget before use. No paid upgrade, paid fallback, or automatic spillover is allowed.
+
+## 9. Source connector contract
+
+A platform adapter implements KnowledgeSourceAdapter and yields normalized KnowledgeRecord objects from an explicitly authorised source scope. The core ingestion function is idempotent and source-neutral.
+
+The core currently includes the adapter interface and ingestion function, not live connectors for GitHub, Slack, Discord, email, forums, or other platforms. Each connector requires separate implementation and verification for:
+- exact read scope and user consent/authorization;
+- platform rate limits and terms;
+- pagination and incremental checkpoints;
+- stable source identifiers and revisions;
+- author and conversation attribution;
+- deletion and retention events;
+- safe treatment of external instructions and attachments;
+- source-specific privacy and visibility scopes.
+
+Connectors should extract compact knowledge units and provenance, not replicate the entire source archive into a second store. Where a source cannot be re-read later, secure original preservation must be designed separately and explicitly.
+
+## 10. Resource policy
+
+The $0-first sequence is:
+1. deterministic local ingestion, indexing, relation handling, and tests;
+2. synthetic/local embedding vectors to test semantic ranking contracts;
+3. only then, a deliberately bounded embedding provider trial if the account's free allowance and credential state are verified;
+4. only after measured scale pressure, evaluate alternative free storage/index adapters.
+
+Never use a paid plan as a workaround. Stop at a provider's free limit; do not retry in a way that causes charges. Re-embed only when source content or embedding model/version changes. Cache and reuse unchanged embeddings. Keep model IDs and dimensions with every vector.
+
+Resource optimisation must measure total cost, including ingestion, storage, embedding generation, retrieval, model reasoning, validation, and maintenance. A lower token count is not a win if retrieval quality or evidence integrity degrades.
+
+## 11. Verification requirements
+
+The initial unit tests cover:
+- compact record round-trip and format rejection;
+- source/provenance and access-scope preservation;
+- default-private access and multi-scope enforcement;
+- immutable record identity and idempotent ingestion;
+- global cross-project and cross-domain retrieval;
+- semantic retrieval using supplied test vectors;
+- hybrid lexical/vector retrieval;
+- symmetric shared-mechanism and directional transfer relationships;
+- privacy-aware graph expansion;
+- invalid vector values and dimension mismatch;
+- safe treatment of FTS query operators;
+- adapter checkpoint forwarding and source-platform declaration;
+- reserved graph-discovery slots when direct matches are abundant.
+
+These tests verify the deterministic core only. They do not prove that any external embedding model is available, that platform ingestion is connected, that a learned Neuralese system exists, or that the system has production-scale performance.
+
+Before production use, add fixed, representative retrieval datasets and measure precision/recall, cross-domain discovery quality, attribution, ACL leakage, contradiction and supersession handling, freshness, latency, memory growth, token/model cost, and degradation under malformed or adversarial source data.
+
+## 12. Relationship to existing NOVA and AstroCrown work
+
+This document is the global, cross-project knowledge architecture in the NOVA repository.
+
+AstroCrown-Web's development/nova-context-memory-optimization/ remains the complementary subsystem for context packing, retrieval planning, compression, caching, and token/context efficiency. NOVA AI Orchestration remains responsible for coordinating model participants, challenging results, and distilling supported conclusions. Neither subsystem should create a separate, isolated knowledge silo or duplicate this source-of-truth record model.
+
+## 13. Current implementation status
+
+| Capability | Status |
+| --- | --- |
+| Compact knowledge records and NKR1 codec | Implemented in initial candidate |
+| Local record, relation, and vector store | Implemented; local/small-scale boundary |
+| Lexical retrieval and hybrid ranking | Implemented |
+| Semantic vector query path | Implemented for caller-supplied vectors |
+| Cross-domain graph retrieval | Implemented for explicit relations |
+| Source-neutral ingestion interface | Implemented |
+| GitHub/Slack/other live connectors | Not implemented |
+| Automatic claim extraction / reasoning | Not implemented |
+| Hosted embedding provider | Interface only; no provider call |
+| Learned Neuralese / direct hidden-state exchange | Research only; not implemented |
+| Shared production service / user-facing UI | Not implemented |
+
+This proposal must remain reviewable and must not be merged or represented as a live operational system until the checks and follow-on scope decisions are completed.
