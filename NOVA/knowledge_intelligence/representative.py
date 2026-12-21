@@ -31,7 +31,7 @@ def _normalise(value: str, field: str, max_bytes: int) -> str:
         raise ValueError(f"{field} must be a non-empty string.")
     if len(value.encode("utf-8")) > max_bytes:
         raise ValueError(f"{field} exceeds the {max_bytes}-byte limit.")
-    return re.sub(r"\\s+", " ", value).strip().casefold()
+    return re.sub(r"\s+", " ", value).strip().casefold()
 
 
 def _references(values: Iterable[str], field: str) -> frozenset[str]:
