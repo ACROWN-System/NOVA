@@ -1,5 +1,9 @@
 # Project NOVA State Ledger
 
+## Canonical terminology
+
+Use the [NOVA Canonical Terminology Register](NOVA/CANONICAL-TERMINOLOGY-REGISTER.md) as the cross-project source of truth for preferred names, definitions, acronyms and usage boundaries. Current preferred wording is **Super Intelligence (SI)** and **Human–Super Intelligence Alignment Network (HSIAN)**. Do not substitute “Synthetic Intelligence” for SI. Preserve exact wording when quoting statutes, regulations or historical source documents; the register records the applicable U.S. legal scope.
+
 Initial genesis initialized. Awaiting autonomous heartbeat.
 
 ## Foundational mission
