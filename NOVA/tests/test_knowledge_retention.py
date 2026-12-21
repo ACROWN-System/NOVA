@@ -57,9 +57,11 @@ class KnowledgeRetentionTests(unittest.TestCase):
 
     def test_repeated_ingest_can_shorten_but_never_extend_expiry(self):
         with SQLiteKnowledgeStore() as store:
-            initial=record("monotonic","2026-12-22T00:00:00Z")
-            later=record("monotonic","2026-12-25T00:00:00Z")
-            earlier=record("monotonic","2026-12-21T13:00:00Z")
+            # Keep all three expiries safely in the future so this test
+            # measures monotonic TTL updates, not wall-clock expiry.
+            initial=record("monotonic","2099-12-22T00:00:00Z")
+            later=record("monotonic","2099-12-25T00:00:00Z")
+            earlier=record("monotonic","2099-12-21T13:00:00Z")
             self.assertTrue(store.put_record(initial))
             self.assertFalse(store.put_record(later))
             self.assertEqual(store.get_record("monotonic",OWNER).expires_at,initial.expires_at)
