@@ -422,6 +422,41 @@ class GitHubSourceAdapterTests(unittest.TestCase):
             self.assertTrue(related)
             self.assertTrue(all(hit.relation_path == ("has_contribution",) for hit in related))
 
+    def test_new_source_revision_supersedes_prior_revision_without_deleting_evidence(self):
+        first_item = issue(1, body="Original source statement.", updated="2026-12-20T10:00:00Z")
+        second_item = issue(1, body="Revised source statement.", updated="2026-12-21T11:50:00Z")
+        second_item["title"] = "Revised source title"
+
+        with SQLiteKnowledgeStore() as store:
+            first_adapter = self.make_adapter(
+                {("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage([first_item], {})}
+            )
+            first_result = ingest_from_adapter(first_adapter, store)
+            self.assertEqual(first_result.inserted, 1)
+
+            second_adapter = self.make_adapter(
+                {("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage([second_item], {})}
+            )
+            second_result = ingest_from_adapter(second_adapter, store)
+            self.assertEqual(second_result.inserted, 1)
+            self.assertEqual(second_result.relations_inserted, 1)
+
+            access = AccessContext(frozenset({"owner:private"}))
+            old_record = store.find_latest_source_record(
+                "github", "issue:1", access,
+                exclude_record_id=second_adapter._pending_revisions[0][0],
+            )
+            self.assertEqual(old_record.payload["body_excerpt"], "Original source statement.")
+
+            old_hits = store.search("Original source statement", access, limit=3, relation_slots=2)
+            latest_hits = [
+                hit for hit in old_hits
+                if hit.methods == ("graph_expansion",)
+                and hit.relation_path == ("superseded_by",)
+            ]
+            self.assertEqual(len(latest_hits), 1)
+            self.assertEqual(latest_hits[0].record.payload["title"], "Revised source title")
+
     def test_incremental_comment_batch_links_to_previously_ingested_issue_revision(self):
         with SQLiteKnowledgeStore() as store:
             issue_adapter = self.make_adapter(
