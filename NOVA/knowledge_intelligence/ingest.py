@@ -27,6 +27,8 @@ class KnowledgeSourceAdapter(Protocol):
 class IngestResult:
     inserted: int
     unchanged: int
+    checkpoint_after: str | None = None
+    complete_scan: bool | None = None
 
 
 def ingest_records(
@@ -67,4 +69,14 @@ def ingest_from_adapter(
                 )
             yield record
 
-    return ingest_records(validated_records(), store)
+    result = ingest_records(validated_records(), store)
+    complete_scan = getattr(adapter, "complete_scan", None)
+    checkpoint_after = getattr(adapter, "checkpoint_after", None)
+    if complete_scan is not True:
+        checkpoint_after = None
+    return IngestResult(
+        inserted=result.inserted,
+        unchanged=result.unchanged,
+        checkpoint_after=checkpoint_after if isinstance(checkpoint_after, str) else None,
+        complete_scan=complete_scan if isinstance(complete_scan, bool) else None,
+    )
