@@ -1,0 +1,240 @@
+import unittest
+
+from NOVA.knowledge_intelligence import (
+    AccessContext,
+    KnowledgeRecord,
+    RecordConflictError,
+    SQLiteKnowledgeStore,
+    decode_compact,
+    encode_compact,
+    ingest_from_adapter,
+    ingest_records,
+)
+
+
+NOW = "2026-12-21T10:00:00+05:30"
+
+
+def make_record(
+    record_id,
+    *,
+    project="project-b",
+    domain="distributed-systems",
+    scopes=("owner:private",),
+    payload=None,
+):
+    return KnowledgeRecord(
+        record_id=record_id,
+        kind="discovery",
+        status="hypothesis",
+        source_platform="github",
+        source_id=f"issue-{record_id}",
+        source_uri=f"https://github.example/issues/{record_id}",
+        ingested_at=NOW,
+        observed_at=NOW,
+        payload=payload or {"mechanism": "idempotent retry", "observation": "deduplicate repeated work"},
+        domains=(domain,),
+        projects=(project,),
+        concepts=("idempotency", "reliability"),
+        required_scopes=scopes,
+        evidence_refs=(f"https://github.example/evidence/{record_id}",),
+    )
+
+
+class KnowledgeIntelligenceTests(unittest.TestCase):
+    def setUp(self):
+        self.store = SQLiteKnowledgeStore()
+        self.owner = AccessContext(frozenset({"owner:private"}))
+        self.no_access = AccessContext()
+
+    def tearDown(self):
+        self.store.close()
+
+    def test_compact_round_trip_preserves_provenance_permissions_and_payload(self):
+        record = make_record("k-001", scopes=("owner:private", "project:alpha"))
+        decoded = decode_compact(encode_compact(record))
+        self.assertEqual(decoded.to_dict(), record.to_dict())
+        self.assertEqual(decoded.fingerprint, record.fingerprint)
+
+    def test_compact_decoder_rejects_unknown_version_and_malformed_shape(self):
+        for value in ('["NKR2"]', '["NKR1",1]'):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                decode_compact(value)
+
+    def test_private_is_default_and_requires_explicit_scope(self):
+        record = make_record("private-default")
+        self.store.put_record(record)
+        self.assertIsNone(self.store.get_record(record.record_id, self.no_access))
+        self.assertIsNotNone(self.store.get_record(record.record_id, self.owner))
+
+    def test_record_id_is_immutable_but_identical_retries_are_idempotent(self):
+        record = make_record("immutable")
+        self.assertTrue(self.store.put_record(record))
+        self.assertFalse(self.store.put_record(record))
+        changed = make_record("immutable", payload={"mechanism": "different"})
+        with self.assertRaises(RecordConflictError):
+            self.store.put_record(changed)
+
+    def test_global_search_finds_cross_project_and_cross_domain_without_filter(self):
+        record = make_record("project-y", project="project-y", domain="bioinformatics", payload={"mechanism": "idempotent retry reduces duplicate operations"})
+        self.store.put_record(record)
+        hits = self.store.search("idempotent retry duplicate operations", self.owner)
+        self.assertTrue(hits)
+        self.assertEqual(hits[0].record.record_id, "project-y")
+
+    def test_explicit_project_filter_is_respected_when_requested(self):
+        self.store.put_record(make_record("b", project="project-b"))
+        self.store.put_record(make_record("y", project="project-y"))
+        hits = self.store.search("idempotent retry reliability", self.owner, projects=("project-b",))
+        self.assertEqual({hit.record.record_id for hit in hits}, {"b"})
+
+    def test_semantic_vector_retrieval_can_find_different_wording(self):
+        a = make_record("semantic-a", payload={"mechanism": "retry deduplication"})
+        b = make_record("semantic-b", payload={"mechanism": "unrelated topic"})
+        self.store.put_record(a)
+        self.store.put_record(b)
+        self.store.add_embedding(a.record_id, "test-embed-v1", (1.0, 0.0, 0.0))
+        self.store.add_embedding(b.record_id, "test-embed-v1", (0.0, 1.0, 0.0))
+        hits = self.store.search(
+            "not present lexically", self.owner,
+            query_vector=(0.99, 0.01, 0.0), model_id="test-embed-v1",
+        )
+        self.assertEqual(hits[0].record.record_id, "semantic-a")
+        self.assertIn("semantic", hits[0].methods)
+
+    def test_hybrid_retrieval_combines_lexical_and_semantic_methods(self):
+        record = make_record("hybrid", payload={"mechanism": "idempotent retry"})
+        self.store.put_record(record)
+        self.store.add_embedding(record.record_id, "test-embed-v1", (1.0, 0.0))
+        hits = self.store.search("idempotent retry", self.owner, query_vector=(1.0, 0.0), model_id="test-embed-v1")
+        self.assertEqual(hits[0].methods, ("lexical", "semantic"))
+
+    def test_graph_expansion_surfaces_related_record_from_unrelated_domain(self):
+        source = make_record("source", project="project-b", domain="wallet-security", payload={"mechanism": "session revocation"})
+        target = make_record("target", project="project-y", domain="distributed-systems", payload={"mechanism": "revocation propagation"})
+        self.store.put_record(source)
+        self.store.put_record(target)
+        self.store.add_relation(source.record_id, "shares_mechanism_with", target.record_id, "https://github.example/relation/1", NOW)
+        hits = self.store.search("session", self.owner, relation_depth=1, limit=5)
+        self.assertEqual([hit.record.record_id for hit in hits], ["source", "target"])
+        self.assertEqual(hits[1].methods, ("graph_expansion",))
+        self.assertEqual(hits[1].related_from, "source")
+
+    def test_graph_expansion_does_not_disclose_restricted_target(self):
+        source = make_record("source", payload={"mechanism": "session revocation"})
+        target = make_record("restricted", scopes=("owner:private", "source:confidential"))
+        self.store.put_record(source)
+        self.store.put_record(target)
+        self.store.add_relation(source.record_id, "shares_mechanism_with", target.record_id, "https://github.example/relation/2", NOW)
+        hits = self.store.search("session", self.owner, relation_depth=1, limit=5)
+        self.assertEqual([hit.record.record_id for hit in hits], ["source"])
+
+    def test_relation_requires_known_endpoints_and_allowed_predicate(self):
+        with self.assertRaises(ValueError):
+            self.store.add_relation("missing", "supports", "also-missing", "source", NOW)
+        self.store.put_record(make_record("one"))
+        self.store.put_record(make_record("two"))
+        with self.assertRaises(ValueError):
+            self.store.add_relation("one", "guesses", "two", "source", NOW)
+
+    def test_invalid_embedding_values_and_dimension_mismatch_fail_closed(self):
+        record = make_record("vector")
+        self.store.put_record(record)
+        for vector in ((0.0, 0.0), (1.0, float("nan")), (True, 0.1)):
+            with self.subTest(vector=vector), self.assertRaises(ValueError):
+                self.store.add_embedding(record.record_id, "test-embed-v1", vector)
+        self.store.add_embedding(record.record_id, "test-embed-v1", (1.0, 0.0))
+        with self.assertRaises(ValueError):
+            self.store.search_vectors((1.0, 0.0, 0.0), "test-embed-v1", self.owner)
+
+    def test_fts_query_operators_are_treated_as_text_not_executable_syntax(self):
+        self.store.put_record(make_record("safe-query", payload={"concept": "wallet OR token"}))
+        hits = self.store.search_lexical('wallet OR "token"', self.owner)
+        self.assertTrue(hits)
+
+    def test_untrusted_record_cannot_be_read_without_all_required_scopes(self):
+        record = make_record("multi-scope", scopes=("owner:private", "project:alpha"))
+        self.store.put_record(record)
+        self.assertIsNone(self.store.get_record(record.record_id, self.owner))
+        full = AccessContext(frozenset({"owner:private", "project:alpha"}))
+        self.assertIsNotNone(self.store.get_record(record.record_id, full))
+
+    def test_global_search_uses_any_relevant_terms_not_only_exact_all_term_match(self):
+        record = make_record("partial-match", payload={"mechanism": "wallet session revocation propagation"})
+        self.store.put_record(record)
+        hits = self.store.search_lexical("wallet session cryptography unrelated", self.owner)
+        self.assertTrue(hits)
+        self.assertEqual(hits[0][0].record_id, "partial-match")
+
+    def test_shared_mechanism_relation_is_discoverable_from_either_end(self):
+        source = make_record("mechanism-source", project="project-y", domain="distributed-systems", payload={"mechanism": "lease fencing"})
+        target = make_record("mechanism-target", project="project-b", domain="wallet-security", payload={"mechanism": "session generation counter"})
+        self.store.put_record(source)
+        self.store.put_record(target)
+        self.store.add_relation(source.record_id, "shares_mechanism_with", target.record_id, "https://github.example/relation/symmetric", NOW)
+        hits = self.store.search("lease fencing", self.owner, relation_depth=1, limit=5)
+        self.assertEqual([hit.record.record_id for hit in hits], ["mechanism-source", "mechanism-target"])
+
+    def test_directional_transfer_relation_is_not_traversed_backwards(self):
+        source = make_record("transfer-source", project="project-y", payload={"mechanism": "unique-source-method-omega"})
+        target = make_record("transfer-target", project="project-b", payload={"mechanism": "unique-target-method-sigma"})
+        self.store.put_record(source)
+        self.store.put_record(target)
+        self.store.add_relation(source.record_id, "potentially_transfers_to", target.record_id, "https://github.example/relation/directional", NOW)
+        hits = self.store.search("sigma", self.owner, relation_depth=1, limit=5)
+        self.assertEqual([hit.record.record_id for hit in hits], ["transfer-target"])
+
+    def test_ingestion_is_idempotent_and_source_neutral(self):
+        records = [make_record("ingest-a"), make_record("ingest-b", project="project-y")]
+        first = ingest_records(records, self.store)
+        second = ingest_records(records, self.store)
+        self.assertEqual((first.inserted, first.unchanged), (2, 0))
+        self.assertEqual((second.inserted, second.unchanged), (0, 2))
+
+    def test_adapter_ingestion_uses_declared_platform_and_checkpoint(self):
+        class FakeAdapter:
+            source_platform = "github"
+
+            def iter_records(self, checkpoint=None):
+                self.asserted_checkpoint = checkpoint
+                return [make_record("adapter-a")]
+
+        adapter = FakeAdapter()
+        result = ingest_from_adapter(adapter, self.store, checkpoint="cursor-1")
+        self.assertEqual(adapter.asserted_checkpoint, "cursor-1")
+        self.assertEqual((result.inserted, result.unchanged), (1, 0))
+
+    def test_adapter_must_declare_source_platform(self):
+        class InvalidAdapter:
+            def iter_records(self, checkpoint=None):
+                return []
+
+        with self.assertRaises(ValueError):
+            ingest_from_adapter(InvalidAdapter(), self.store)
+
+    def test_graph_discovery_reserves_results_when_direct_matches_are_abundant(self):
+        source = make_record("a-source", payload={"mechanism": "crossdomainmarker"})
+        target = make_record("z-related", project="project-y", domain="different-domain", payload={"mechanism": "distinctive external mechanism"})
+        self.store.put_record(source)
+        self.store.put_record(target)
+        for index in range(4):
+            self.store.put_record(make_record(f"direct-{index}", payload={"mechanism": "crossdomainmarker"}))
+        self.store.add_relation(source.record_id, "shares_mechanism_with", target.record_id, "https://github.example/relation/reserved-slot", NOW)
+        hits = self.store.search("crossdomainmarker", self.owner, limit=3, relation_slots=1)
+        self.assertIn("z-related", [hit.record.record_id for hit in hits])
+        related = next(hit for hit in hits if hit.record.record_id == "z-related")
+        self.assertEqual(related.methods, ("graph_expansion",))
+
+    def test_adapter_rejects_records_claiming_a_different_source_platform(self):
+        class MismatchedAdapter:
+            source_platform = "slack"
+
+            def iter_records(self, checkpoint=None):
+                return [make_record("mismatch")]
+
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            ingest_from_adapter(MismatchedAdapter(), self.store)
+
+
+if __name__ == "__main__":
+    unittest.main()
