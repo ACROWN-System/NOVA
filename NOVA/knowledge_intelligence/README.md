@@ -1,16 +1,61 @@
 # NOVA Knowledge Intelligence Core
 
-This package is the initial source-independent implementation of the Global Knowledge Intelligence Architecture in the parent NOVA directory.
+This package is the source-independent implementation of the Global Knowledge Intelligence Architecture in the parent NOVA directory.
 
 ## Components
 
 - records.py — compact, provenance-bearing KnowledgeRecord and scope-based AccessContext.
 - compact.py — versioned NKR1 compact JSON envelope.
 - store.py — SQLite records, relations, optional FTS5, stored vectors, hybrid retrieval, and bounded graph expansion.
-- ingest.py — source-neutral adapter contract and idempotent ingestion.
+- ingest.py — source-neutral adapter contract and idempotent ingestion with checkpoint reporting.
+- github_source.py — read-only, incremental GitHub adapter for issues/PR summaries, issue comments, and inline PR review comments.
 - providers.py — model-neutral interface for future embedding providers; it makes no network calls.
 
-## Minimal use
+## Read-only GitHub ingestion
+
+The connector is deliberately opt-in. It does not run automatically and never writes to GitHub.
+
+    from NOVA.knowledge_intelligence import (
+        AccessContext,
+        GitHubSourceAdapter,
+        SQLiteKnowledgeStore,
+        UrllibGitHubTransport,
+        ingest_from_adapter,
+    )
+
+    # For a public repository, an unauthenticated GET is supported.
+    # For a private repository, set GITHUB_TOKEN or GH_TOKEN in the
+    # process environment and call from_environment() explicitly.
+    transport = UrllibGitHubTransport.from_environment()
+    adapter = GitHubSourceAdapter(
+        "ACROWN-System/NOVA",
+        transport=transport,
+        # Default: owner-private. This is intentionally not public access.
+        required_scopes=("owner:private",),
+    )
+
+    with SQLiteKnowledgeStore("nova-knowledge.sqlite3") as store:
+        access = AccessContext(frozenset({"owner:private"}))
+        result = ingest_from_adapter(adapter, store, checkpoint=None)
+
+        # Persist this checkpoint only when the scan completed.
+        if result.complete_scan:
+            next_checkpoint = result.checkpoint_after
+
+A checkpoint is a JSON string with independent watermarks for:
+- repository issues (including pull-request summaries);
+- issue discussion comments;
+- inline pull-request review comments.
+
+The adapter follows GitHub's Link pagination headers, requests pages serially, applies a five-minute overlap to reduce timestamp-boundary misses, and stops rather than retrying automatically on rate-limit or permission errors. The default page cap is 20 pages per stream. If any stream is truncated by that cap, complete_scan is false and the caller must not advance its saved checkpoint. The connector does not install webhooks or schedule polling.
+
+A private-repository fine-grained token should be read-only and limited to the repository. GitHub documents Issues: read for issue listing, and Issues: read or Pull requests: read for issue comments; inline review comments require Pull requests: read. Public repositories can be read without a token. Do not place token values in source files, logs, issue text, or the database. The environment helper is opt-in; the constructor never searches the environment automatically.
+
+The connector stores a bounded body excerpt, byte/character counts, a SHA-256 digest of the full source body, author attribution, source revision, timestamps, and a validated source URL. It does not copy an unlimited transcript into NOVA. By default, bodies up to 5,000 UTF-8 bytes are retained; larger bodies retain a 1,200-byte excerpt plus digest and source reference. The complete source remains on GitHub.
+
+**Not included yet:** GitHub commits and changed files, review-submission decisions (approved/changes requested), release and workflow artifacts, discussions, Slack, Discord, email, or other services. The connector is a read-only source adapter, not an autonomous community participant or response/publishing tool.
+
+## Minimal local record use
 
     from NOVA.knowledge_intelligence import (
         AccessContext,
@@ -49,10 +94,10 @@ The sample uses a local persistent database path; the library does not create a 
 
 ## Important limits
 
-- No platform connector is automatically run.
-- No provider/API call or embedding generation occurs in the core.
+- No provider/API call or embedding generation occurs in the core, except when a caller explicitly invokes the GitHub read-only adapter.
 - add_embedding() accepts vectors supplied by an independently authorized provider or test fixture.
 - The local vector path scans stored vectors linearly.
 - Records are private by default; pass explicit scopes to access them.
+- Repeat ingestion of the same source revision is idempotent; the local ingestion timestamp is not part of the source-content fingerprint.
 - Original sources remain authoritative; do not replace them with compact records.
 - NKR1 is a compact data protocol, not a learned Neuralese language or a model hidden-state channel.
