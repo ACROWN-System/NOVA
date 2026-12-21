@@ -122,7 +122,7 @@ The command:
 - reads only the configured repository;
 - reads GITHUB_TOKEN or GH_TOKEN only through the explicit environment helper;
 - uses a separately saved per-stream checkpoint;
-- atomically saves the current safe checkpoint after each successful batch;
+- atomically saves the current safe checkpoint after each successful batch; checkpoint files are capped at 32 KiB and are validated for duplicate keys, unknown fields, and unsafe cursor values;
 - when a stream hits its page cap, saves a safe continuation cursor but keeps that stream's old timestamp watermark;
 - leaves the previous checkpoint unchanged when a transport or parsing failure prevents a safe continuation;
 - prints counts and scan status, never source bodies or token values.
