@@ -64,11 +64,11 @@ Every live connector must provide:
 6. **Action controls:** separate confirmation for destructive or high-impact operations, plus attribution and audit evidence.
 7. **Lifecycle controls:** expiry/revocation, rate limits, pagination/checkpoints, deletion/retention reconciliation, token rotation, and health reporting.
 
-An operation is permitted only when the connector manifest supports it, the platform has granted its required provider scopes, NOVA enabled the operation, the exact resource is allowed, the authorization is current, and any required confirmation is supplied.
+An operation is permitted only when the connector manifest supports it, the platform has granted its required provider scopes, NOVA enabled the operation, the exact resource is allowed, the authorization is current, any required confirmation is supplied, **and the acting entity holds the explicitly required entity-level scopes**. The `authorize_connector_operation()` policy gate requires both checks; provider OAuth scopes cannot substitute for HSIAN institutional authority, and entity authority cannot override missing provider permission.
 
 **External scopes are ceilings, not instructions.** A token with message-write permission does not mean NOVA may publish everywhere. Similarly, an app's access to a private DM does not make its content available to every HSIAN entity. The source and entity access checks both apply.
 
-Destructive actions (delete messages/files, remove users, alter roles or channel access, revoke other integrations, change security policy) should require separate action-level confirmation and the appropriate institutional authority. Routine approved posts, replies, edits, reactions, task updates, and list/canvas changes can be enabled independently when supported and explicitly authorised.
+Destructive actions (delete messages/files, remove users, alter roles or channel access, revoke other integrations, change security policy) require separate action-level confirmation and the appropriate institutional authority. The same combined policy gate applies to routine operations, with confirmation enabled only for capabilities whose manifest marks it as necessary. Routine approved posts, replies, edits, reactions, task updates, and list/canvas changes can be enabled independently when supported and explicitly authorised.
 
 ## 4. Preserve native platform features
 
@@ -202,3 +202,17 @@ The implementation is review-only. No additional platform scopes were requested,
 ### Implementation status: portable profile contracts
 
 `SubjectProfile` keeps the profile subject explicit (human versus integrated HSIAN entity, for example), supports optional profile types such as personal, institutional, developer, creator, community, project and research, and applies visibility scopes independently to each field. `ExternalAccountLink` records the verified association and consent purpose, but intentionally contains no provider API scope or message-access permission. OAuth verification and proof validation must be performed by a trusted linking flow before this object is created.
+
+
+### Combined policy enforcement
+
+`authorize_connector_operation()` is the common enforcement gate for platform actions. It requires:
+- a manifest-supported capability;
+- the external provider scopes required by that capability;
+- explicit NOVA enablement of the capability;
+- an exact allowed platform resource;
+- an unexpired authorization;
+- required action confirmation; and
+- all explicitly required scopes in the acting entity's `AccessContext`.
+
+Both the connector authorization and entity authorization must pass. This helper is deterministic and unit-tested, but still assumes trusted code supplies the verified provider authorization and entity context. It does not itself validate OAuth tokens, authenticate a grant issuer, or persist authoritative grants/revocations.

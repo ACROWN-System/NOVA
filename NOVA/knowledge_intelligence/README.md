@@ -149,7 +149,7 @@ The design distinguishes the human principal, the HSIAN/entity represented, the 
 
 Relationships support collective assimilation, but do not by themselves grant access. An active relationship can carry an explicit directional grant naming the scopes and validity period. Grants are one-hop and do not propagate transitively. Use named shared-collective scopes for deliberately contributed knowledge; do not copy private source content or links into broader scopes without an explicit disclosure decision.
 
-Connector authorization is deliberately layered:
+Use `authorize_connector_operation()` as the combined action gate: the operation must pass both the external connector authorization and the acting entity's AccessContext. Connector authorization is deliberately layered:
 1. platform/provider scopes actually granted by the external service;
 2. NOVA capabilities enabled for the integration;
 3. exact resource identifiers the integration may access;
@@ -159,3 +159,24 @@ Connector authorization is deliberately layered:
 A platform manifest can expose normalized capabilities and preserve native feature mappings. It is valid for platforms to support different capabilities. The manifest registry does not claim that a live adapter or provider permission exists; each adapter must document, request and qualify its own exact scopes.
 
 The current implementation is a policy/contract layer only. It does not persist grants, authenticate grant issuers, store tokens, or create live Slack, Discord, X, Matrix, Mattermost, Zulip or GitHub integrations. The connected Slack tool session is separate from the NOVA repository connector implementation.
+
+
+### Combined action authorization
+
+A connector action must pass both platform permission and HSIAN/entity authority. Example:
+
+    from NOVA.knowledge_intelligence import (
+        AccessContext,
+        authorize_connector_operation,
+    )
+
+    authorize_connector_operation(
+        manifest,
+        connector_authorization,
+        "messages.publish",
+        "slack:channel:C123",
+        acting_entity_access,
+        ("entity:emperor-hsian:messages:publish",),
+    )
+
+The manifest and authorization must be constructed from verified provider scopes, NOVA enablement, and exact resource grants. The entity context must come from the selected active entity representation and applicable explicit federation grants. Do not create either object from untrusted message content.

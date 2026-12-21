@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 import re
 from typing import Iterable
 
+from .records import AccessContext
+
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_.:-]{0,127}$")
 _VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,31}$")
 _RESOURCE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:@/+-]{0,255}$")
@@ -185,6 +187,37 @@ class ConnectorAuthorization:
             )
 
 
+
+def authorize_connector_operation(
+    manifest: ConnectorManifest,
+    authorization: ConnectorAuthorization,
+    capability: str,
+    resource_ref: str,
+    entity_access: AccessContext,
+    required_entity_scopes: Iterable[str],
+    *,
+    now: datetime | str | None = None,
+    confirmed: bool = False,
+) -> bool:
+    """Require both platform/NOVA connector permission and entity authority.
+
+    A platform token cannot substitute for institutional authority. Likewise,
+    an entity role cannot override missing provider scopes or a resource
+    boundary. Every operation must name at least one entity-level scope.
+    """
+    if not isinstance(entity_access, AccessContext):
+        raise TypeError("entity_access must be an AccessContext.")
+    required = AccessContext(frozenset(required_entity_scopes)).granted_scopes
+    if not required:
+        raise ValueError("operations must declare at least one required entity scope.")
+    authorization.require(
+        manifest, capability, resource_ref, now=now, confirmed=confirmed
+    )
+    if not required.issubset(entity_access.granted_scopes):
+        raise PermissionError("acting entity lacks the required entity-level operation scope.")
+    return True
+
+
 class ConnectorRegistry:
     """In-memory manifest registry; credentials and tokens are never stored here."""
 
@@ -216,4 +249,5 @@ __all__ = [
     "ConnectorAuthorization",
     "ConnectorManifest",
     "ConnectorRegistry",
+    "authorize_connector_operation",
 ]

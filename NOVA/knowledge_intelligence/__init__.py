@@ -1,7 +1,7 @@
 """NOVA's source-independent, cross-domain knowledge intelligence core."""
 
 from .compact import decode_compact, encode_compact
-from .connectors import CapabilitySpec, ConnectorAuthorization, ConnectorManifest, ConnectorRegistry
+from .connectors import CapabilitySpec, ConnectorAuthorization, ConnectorManifest, ConnectorRegistry, authorize_connector_operation
 from .federation import EntityAccessGrant, EntityRelationship, EntityRepresentation, build_federated_access_context
 from .profiles import ExternalAccountLink, ProfileField, SubjectProfile
 from .ingest import IngestResult, KnowledgeRelation, KnowledgeSourceAdapter, ingest_from_adapter, ingest_records
@@ -16,6 +16,7 @@ __all__ = [
     "ConnectorAuthorization",
     "ConnectorManifest",
     "ConnectorRegistry",
+    "authorize_connector_operation",
     "EntityAccessGrant",
     "EntityRelationship",
     "EntityRepresentation",
