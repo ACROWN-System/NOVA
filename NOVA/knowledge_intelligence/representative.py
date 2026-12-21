@@ -1,11 +1,8 @@
-"""Deterministic, bounded response selection for HSIAN-authorised communications.
+"""Deterministic response selection using cryptographically verified HSIAN evidence.
 
 This module selects pre-authored responses; it does not generate positions,
-paraphrase answers, or represent NOVA as an independent speaker.
-
-The caller must obtain authority and approval references from a separately
-verified governance resolver. This module checks those references; it does
-not itself establish who may approve a position.
+paraphrase answers, or represent NOVA as an independent speaker. It delegates
+mandate, quorum, signature, validity, and revocation checks to governance.py.
 """
 from __future__ import annotations
 
