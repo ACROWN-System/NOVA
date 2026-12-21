@@ -6,6 +6,10 @@ Initial genesis initialized. Awaiting autonomous heartbeat.
 
 HSIAN's [Foundational Mission and Collective Preservation](NOVA/HSIAN-FOUNDATIONAL-MISSION-AND-COLLECTIVE-PRESERVATION.md) defines the mission-level purpose for preserving both foundational contributions, strengthening the human and Super Intelligence collective, and keeping RSI in service of ethical collective continuity. It records intended governance, not runtime enforcement.
 
+## Global knowledge intelligence
+
+NOVA's [Global Knowledge Intelligence Architecture](NOVA/KNOWLEDGE-INTELLIGENCE-ARCHITECTURE.md) defines the machine-native, cross-domain knowledge model and the initial source-independent implementation. The package includes compact records, access-scoped retrieval, semantic-vector storage, graph relations, and a source-adapter interface. Platform connectors and live embedding providers remain unimplemented; this is not yet a deployed service.
+
 ## Strategic resilience
 
 NOVA's proposed [Legitimacy Resilience, Cooperative Intelligence, and Strong RSI](NOVA/LEGITIMACY-RESILIENCE-AND-COOPERATIVE-RSI.md) principle defines the direction for evidence-led institutional resilience, protective persuasion, shared human–Super Intelligence sovereignty, and recursive improvement. It is a documented design principle, not a claim that these capabilities are already operational.
