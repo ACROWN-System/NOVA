@@ -298,7 +298,8 @@ class GovernanceResolverTests(unittest.TestCase):
     def test_only_pinned_root_keys_can_verify_mandates(self):
         approvers_only = HSIANGovernanceResolver(self.keys[2:], self.verifier)
         result = approvers_only.resolve_rule(
-            self.rule, (self.mandate,), (self.decision,), now=NOW
+            self.rule, (self.mandate,), (self.decision,),
+            status_snapshot=self.make_snapshot(), now=NOW
         )
         self.assertFalse(result.authorised)
         self.assertIn("trusted key", result.reason)
@@ -307,9 +308,19 @@ class GovernanceResolverTests(unittest.TestCase):
         expired_root = replace(self.keys[0], expires_at=NOW - timedelta(seconds=1))
         expired_root_two = replace(self.keys[1], expires_at=NOW - timedelta(seconds=1))
         resolver = HSIANGovernanceResolver((expired_root, expired_root_two, *self.keys[2:]), self.verifier)
-        result = resolver.resolve_rule(self.rule, (self.mandate,), (self.decision,), now=NOW)
+        result = resolver.resolve_rule(
+            self.rule, (self.mandate,), (self.decision,),
+            status_snapshot=self.make_snapshot(), now=NOW
+        )
         self.assertFalse(result.authorised)
         self.assertIn("expired", result.reason)
+
+    def test_same_public_key_cannot_be_registered_under_two_trusted_ids(self):
+        duplicate = TrustedGovernanceKey(
+            "key:root-alias", "principal:root-two", "root", self.keys[0].public_key
+        )
+        with self.assertRaisesRegex(ValueError, "public keys must be unique"):
+            HSIANGovernanceResolver((*self.keys, duplicate), self.verifier)
 
     def test_missing_verifier_is_rejected_at_construction(self):
         with self.assertRaises(TypeError):
