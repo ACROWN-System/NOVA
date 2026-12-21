@@ -40,3 +40,18 @@ This was a qualification smoke test, not a full repository import or production 
 After this qualification, the live smoke check was moved into a dedicated CI job with only the permissions it needs. The ordinary compile/unit-test job retains contents: read only. The dedicated job is restricted to this same-repository feature branch, follows the successful unit-test job, and disables checkout credential persistence. The source adapter itself was unchanged by that workflow separation.
 
 The subsequent head must pass CI again before this qualification is treated as the current branch-head check.
+
+
+## Latest verification after metadata and relationship hardening
+
+The connector and shared record/store validation were re-qualified in [GitHub Actions run 50759853879](https://github.com/ACROWN-System/NOVA/actions/runs/50759853879), on feature-branch commit f06552f897481a543b4c0e598f6fe23cc9dbe1b3.
+
+- Python compilation passed.
+- Full NOVA unit-test discovery: **304 tests passed**.
+- The isolated live read-only job passed using the short-lived Actions token.
+- Live read result: 394 inserted records and 210 graph relationships.
+- GitHub write operations: 0.
+- Page limit: two pages per source stream.
+- Complete scan: false, by design; no full archive was attempted.
+
+The later commits after this run changed only the README and architecture documentation. No implementation changes followed the tested commit.
