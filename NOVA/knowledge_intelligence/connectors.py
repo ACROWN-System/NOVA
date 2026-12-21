@@ -63,6 +63,8 @@ class CapabilitySpec:
     category: str = "read"
     provider_scopes: tuple[str, ...] = ()
     requires_confirmation: bool = False
+    provider_token_types: tuple[str, ...] = ()
+    required_entitlements: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "name", _name(self.name, "capability name"))
@@ -71,6 +73,14 @@ class CapabilitySpec:
         object.__setattr__(self, "provider_scopes", tuple(sorted(_scope_set(self.provider_scopes, "provider_scopes"))))
         if not isinstance(self.requires_confirmation, bool):
             raise ValueError("requires_confirmation must be a boolean.")
+        token_types = tuple(sorted(_scope_set(self.provider_token_types, "provider_token_types")))
+        if any(not re.fullmatch(r"[a-z][a-z0-9_.:-]{0,63}", item) for item in token_types):
+            raise ValueError("provider_token_types must be lower-case token-type identifiers.")
+        object.__setattr__(self, "provider_token_types", token_types)
+        object.__setattr__(
+            self, "required_entitlements",
+            tuple(sorted(_scope_set(self.required_entitlements, "required_entitlements"))),
+        )
 
 
 @dataclass(frozen=True)
@@ -125,6 +135,8 @@ class ConnectorAuthorization:
     resource_refs: frozenset[str]
     expires_at: str | None = None
     authorization_ref: str | None = None
+    provider_token_type: str | None = None
+    verified_entitlements: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "platform_id", _name(self.platform_id, "platform_id"))
@@ -142,6 +154,15 @@ class ConnectorAuthorization:
         object.__setattr__(self, "expires_at", expiry.isoformat() if expiry else None)
         if self.authorization_ref is not None:
             object.__setattr__(self, "authorization_ref", _resource(self.authorization_ref))
+        if self.provider_token_type is not None:
+            token_type = self.provider_token_type.strip() if isinstance(self.provider_token_type, str) else ""
+            if not re.fullmatch(r"[a-z][a-z0-9_.:-]{0,63}", token_type):
+                raise ValueError("provider_token_type must be a lower-case token-type identifier.")
+            object.__setattr__(self, "provider_token_type", token_type)
+        object.__setattr__(
+            self, "verified_entitlements",
+            _scope_set(self.verified_entitlements, "verified_entitlements"),
+        )
 
     def permits(
         self,
@@ -158,6 +179,10 @@ class ConnectorAuthorization:
         if spec is None or spec.name not in self.enabled_capabilities:
             return False
         if not set(spec.provider_scopes).issubset(self.provider_scopes):
+            return False
+        if spec.provider_token_types and self.provider_token_type not in spec.provider_token_types:
+            return False
+        if not set(spec.required_entitlements).issubset(self.verified_entitlements):
             return False
         if _resource(resource_ref) not in self.resource_refs:
             return False

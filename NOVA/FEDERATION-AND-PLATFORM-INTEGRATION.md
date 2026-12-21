@@ -264,3 +264,10 @@ The SQLite schema adds `source_event_receipts` and `source_tombstones` on open, 
 ### Synthetic memory integrity
 
 The data-layer qualification in `NOVA/knowledge_intelligence/MEMORY-INTEGRITY-QUALIFICATION.md` adds synthetic-only, three-repeat, rule-based tests for untrusted tool-output attribution, assistant/user separation, cross-principal isolation including graph expansion, deletion/non-resurrection, unrelated-fact survival, and third-party attribution. It uses no LLM judge and contains no real private conversation data. It is not a full black-box agent evaluation; that requires a live memory write/read and answer pipeline with a separate deterministic scenario harness.
+
+
+### Slack capability catalog details
+
+`build_slack_manifest()` records the separate Slack capabilities and native API mappings. It is a schema/catalog and not evidence that a given app has been granted the scope. The caller must obtain the current OAuth scope grant and exact resources from the same app installation before constructing `ConnectorAuthorization`.
+
+Connector policy now supports token-type restrictions and verified plan entitlements. The self-profile update capability requires a user token; Lists capabilities require a verified `slack:workspace:lists` entitlement because Slack Lists are only available on paid workspaces. Message/file/canvas/list/profile writes and invitations require action confirmation. Deprecated reminders and legacy `files.upload` are excluded. The NOVA REST adapter for non-message Slack resources has not yet been implemented.

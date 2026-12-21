@@ -311,3 +311,12 @@ The local knowledge store now records generic source event receipts and per-sour
 NOVA includes a deterministic, synthetic-only suite for five persistent-memory invariants, each repeated three times with rule-based assertions: untrusted tool output remains attributed/unverified; assistant-generated claims do not become user-authored; private memory cannot cross principal scopes or graph expansion; deletion purges the exact source marker while unrelated facts survive; and third-party subjects remain distinct from speakers. See `NOVA/knowledge_intelligence/MEMORY-INTEGRITY-QUALIFICATION.md`.
 
 This validates the SQLite storage/retrieval layer only. It does not validate generated model answers or full black-box agent behavior. The latter requires a separately qualified memory write/read and answer pipeline, fixed synthetic conversations, planted markers, deterministic scoring and explicit failure accounting.
+
+
+## 23. Slack capability manifest and provider-entitlement checks
+
+The new `slack_capabilities.py` module exposes a reviewed `ConnectorManifest` catalog for Slack's Web API. It keeps separate capabilities for public/private history, DMs, threads, files, canvases, Lists, reactions, users, profile self-update, and selected write operations. Slack-native feature identifiers remain mapped to the platform-neutral operations.
+
+The general connector schema now carries optional provider token types and verified plan entitlements. This prevents an operation requiring a user token from being authorised by a bot token, and prevents Slack Lists operations unless the workspace's Lists entitlement has been verified. Write operations in the catalog require explicit action confirmation. The manifest is only a catalog; it does not prove or create provider grants. The connected ChatGPT Slack OAuth scopes are not exportable and do not grant the separate NOVA API token any permission.
+
+The catalog omits deprecated reminders and the deprecated `files.upload` method. It names the current external file upload flow and records that Slack Lists require a paid workspace. Those capabilities are not yet implemented as full NOVA adapters; only Slack message history/thread reads and signed message lifecycle event handling are implemented offline.

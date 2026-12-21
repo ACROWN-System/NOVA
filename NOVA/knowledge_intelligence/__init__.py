@@ -8,6 +8,7 @@ from .ingest import IngestResult, KnowledgeRelation, KnowledgeSourceAdapter, ing
 from .github_source import GitHubAPIError, GitHubPage, GitHubSourceAdapter, GitHubTransport, UrllibGitHubTransport
 from .slack_source import SlackAPIError, SlackConversationRef, SlackPage, SlackSourceAdapter, SlackThreadRef, SlackTransport, UrllibSlackTransport
 from .slack_events import SlackEventApplyResult, SlackEventConsumer, SlackEventError, SlackEventReceiver, SlackSignatureError, SlackWebhookDelivery, verify_slack_signature
+from .slack_capabilities import build_slack_manifest
 from .providers import EmbeddingProvider
 from .records import AccessContext, KnowledgeRecord
 from .store import RecordConflictError, SearchHit, SQLiteKnowledgeStore
@@ -45,6 +46,7 @@ __all__ = [
     "SlackThreadRef",
     "SlackTransport",
     "UrllibSlackTransport",
+    "build_slack_manifest",
     "SlackEventApplyResult",
     "SlackEventConsumer",
     "SlackEventError",

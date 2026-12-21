@@ -10,7 +10,8 @@ This package is the source-independent implementation of the Global Knowledge In
 - ingest.py — source-neutral adapter contract and idempotent ingestion with checkpoint reporting.
 - github_source.py — read-only, incremental GitHub adapter for issues/PR summaries, issue comments, and inline PR review comments.
 - slack_source.py — read-only, resource-scoped Slack conversation and selected-thread adapter with bounded time windows.
-- slack_events.py — Slack Events API raw-body signature verifier and allowlisted message lifecycle event normalizer.
+- slack_events.py — Slack Events API raw-body signature verifier and allowlisted message lifecycle event normalizer/consumer.
+- slack_capabilities.py — documented Slack API scopes, capability catalog, native feature mappings, and write confirmation defaults.
 - ingest_slack.py — explicit local CLI for Slack imports; it never runs automatically.
 - providers.py — model-neutral interface for future embedding providers; it makes no network calls.
 - federation.py — entity representations, directed relationships, explicit access grants, and entity-specific access contexts.
@@ -223,3 +224,22 @@ Official reference: [Verifying requests from Slack](https://docs.slack.dev/authe
 See [MEMORY-INTEGRITY-QUALIFICATION.md](MEMORY-INTEGRITY-QUALIFICATION.md). The offline rule-based suite repeats five synthetic scenarios three times: untrusted tool-output provenance, assistant-vs-user attribution, cross-principal ACL isolation including graph expansion, exact-source deletion and non-resurrection while unrelated facts survive, and third-party subject attribution. It uses no real user messages and no LLM judge.
 
 These tests qualify data-layer invariants only. They do not prove agent-level resistance to poisoned prompts or that generated answers preserve attribution. A separate black-box agent/memory harness is required after the live memory write/read pipeline exists.
+
+
+## Slack native capability catalog
+
+Use `build_slack_manifest()` to obtain the documented Slack Web API capability catalog. It separates channel/private channel/DM/group-DM history; messages and threads; files; canvases; Lists; reactions; user profiles and email; and supported write operations. Native mappings preserve Slack-specific features rather than flattening them.
+
+The manifest is a capability reference, **not proof that a particular integration has a scope**. Build `ConnectorAuthorization` only from the actual installation's current provider grants, NOVA-enabled operations, exact resource allowlist and selected HSIAN entity scopes. The ChatGPT Slack connector's scope snapshot does not transfer to a different Slack app or to the NOVA CLI token.
+
+The connector model now supports:
+- `provider_token_types`, so operations requiring a user token cannot run under a bot token (self-profile update is user-token-only);
+- `required_entitlements` and `verified_entitlements`, so plan-dependent features such as Slack Lists are denied until the workspace entitlement is verified;
+- confirmation for message writes, file changes, canvas/list changes, profile edits, invitations and destructive operations.
+
+Current capability notes:
+- Slack Lists APIs are only available on paid workspaces; the catalog requires the verified entitlement `slack:workspace:lists`.
+- File upload uses the current external upload flow under `files:write`; the deprecated `files.upload` method is not advertised.
+- Legacy `reminders.add` is deprecated/non-functional and deliberately omitted.
+- The profile capability is self-profile only and requires a user token. Workspace-wide custom profile field definitions remain an administrator operation and are not included.
+- The current Slack API reader/Event consumer still only handles messages and message lifecycle. File content, canvases, Lists, profile read/write and other features are catalogued but do not yet have NOVA REST adapters.
