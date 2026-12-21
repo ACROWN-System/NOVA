@@ -104,6 +104,7 @@ def select_response(
     governance_resolver,
     authority_mandates: Iterable,
     approval_decisions: Iterable,
+    status_snapshot,
     revocations: Iterable = (),
     now: datetime,
 ) -> ResponseDecision:
@@ -130,6 +131,7 @@ def select_response(
             rule,
             mandates,
             decisions,
+            status_snapshot=status_snapshot,
             revocations=revocation_records,
             now=current,
         )
