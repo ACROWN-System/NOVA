@@ -7,6 +7,7 @@ from datetime import datetime
 import hashlib
 import json
 import re
+from types import MappingProxyType
 from typing import Any, Mapping
 
 
@@ -93,6 +94,24 @@ def _timestamp(value: Any, field: str, *, optional: bool = False) -> str | None:
     return parsed.isoformat()
 
 
+def _freeze_json(value: Any) -> Any:
+    """Recursively freeze already-validated JSON so record identity cannot drift."""
+    if isinstance(value, dict):
+        return MappingProxyType({key: _freeze_json(child) for key, child in value.items()})
+    if isinstance(value, list):
+        return tuple(_freeze_json(child) for child in value)
+    return value
+
+
+def _thaw_json(value: Any) -> Any:
+    """Return an independent ordinary JSON structure for serialization/callers."""
+    if isinstance(value, Mapping):
+        return {key: _thaw_json(child) for key, child in value.items()}
+    if isinstance(value, tuple):
+        return [_thaw_json(child) for child in value]
+    return value
+
+
 def _json_object(value: Any, field: str) -> dict[str, Any]:
     if not isinstance(value, Mapping):
         raise ValueError(f"{field} must be an object.")
@@ -145,8 +164,8 @@ class KnowledgeRecord:
         _timestamp(self.observed_at, "observed_at", optional=True)
         _text(self.source_revision, "source_revision", optional=True)
         _text(self.actor_ref, "actor_ref", optional=True)
-        _json_object(self.payload, "payload")
-        if not self.payload:
+        normalized_payload = _json_object(self.payload, "payload")
+        if not normalized_payload:
             raise ValueError("payload must not be empty.")
         object.__setattr__(self, "domains", _tags(self.domains, "domains"))
         object.__setattr__(self, "projects", _tags(self.projects, "projects"))
@@ -156,7 +175,7 @@ class KnowledgeRecord:
             raise ValueError("required_scopes must not be empty; use an explicit public scope when intended.")
         object.__setattr__(self, "required_scopes", scopes)
         object.__setattr__(self, "evidence_refs", _references(self.evidence_refs, "evidence_refs"))
-        object.__setattr__(self, "payload", _json_object(self.payload, "payload"))
+        object.__setattr__(self, "payload", _freeze_json(normalized_payload))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -174,7 +193,7 @@ class KnowledgeRecord:
             "projects": list(self.projects),
             "concepts": list(self.concepts),
             "required_scopes": list(self.required_scopes),
-            "payload": dict(self.payload),
+            "payload": _thaw_json(self.payload),
             "evidence_refs": list(self.evidence_refs),
         }
 
