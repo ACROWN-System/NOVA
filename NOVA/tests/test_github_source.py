@@ -152,7 +152,8 @@ class GitHubSourceAdapterTests(unittest.TestCase):
 
         self.assertTrue(adapter.complete_scan)
         checkpoint = json.loads(adapter.checkpoint_after)
-        self.assertEqual(checkpoint["schema_version"], 1)
+        self.assertEqual(checkpoint["schema_version"], 2)
+        self.assertEqual(checkpoint["continuations"], {})
         self.assertEqual(checkpoint["repository"], "ACROWN-System/NOVA")
         self.assertEqual(set(checkpoint["streams"]), {"issues", "issue_comments", "review_comments"})
         self.assertTrue(all(record.required_scopes == ("owner:private",) for record in records))
