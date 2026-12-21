@@ -57,6 +57,16 @@ class SQLiteKnowledgeStore:
                 sort_at TEXT NOT NULL,
                 source_revision TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS record_retention_index (
+                record_id TEXT PRIMARY KEY REFERENCES records(record_id) ON DELETE CASCADE,
+                expires_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS record_retention_expiry_idx
+                ON record_retention_index(expires_at);
+            CREATE TABLE IF NOT EXISTS record_retention_tombstones (
+                record_id TEXT PRIMARY KEY,
+                purged_at TEXT NOT NULL
+            );
             CREATE INDEX IF NOT EXISTS record_source_lookup_idx
                 ON record_source_index(source_platform, source_id, sort_at DESC, source_revision DESC);
             CREATE TABLE IF NOT EXISTS relations (
@@ -96,6 +106,7 @@ class SQLiteKnowledgeStore:
             """
         )
         self._backfill_source_index()
+        self._backfill_retention_index()
         self.fts_available = True
         try:
             self._db.execute(
@@ -129,6 +140,82 @@ class SQLiteKnowledgeStore:
                         record.source_revision or "",
                     ),
                 )
+
+    def _backfill_retention_index(self) -> None:
+        """Backfill expiry metadata for existing databases."""
+        rows = self._db.execute(
+            "SELECT record_id, data_json FROM records "
+            "WHERE record_id NOT IN (SELECT record_id FROM record_retention_index)"
+        ).fetchall()
+        if not rows:
+            return
+        with self._db:
+            for row in rows:
+                value = json.loads(row["data_json"]).get("expires_at")
+                if value is not None:
+                    normalized = self._normalize_source_event_time(value, "expires_at")
+                    self._db.execute(
+                        "INSERT OR IGNORE INTO record_retention_index(record_id, expires_at) VALUES (?, ?)",
+                        (row["record_id"], normalized),
+                    )
+
+    def _normalize_retention_now(self, now=None) -> str:
+        if now is None:
+            return datetime.now(timezone.utc).isoformat()
+        if isinstance(now, datetime):
+            if now.tzinfo is None or now.utcoffset() is None:
+                raise ValueError("now must include a timezone offset.")
+            return now.astimezone(timezone.utc).isoformat()
+        if isinstance(now, str):
+            return self._normalize_source_event_time(now, "now")
+        raise ValueError("now must be a timezone-aware datetime or ISO-8601 string.")
+
+    def count_expired(self, *, now=None) -> int:
+        """Count expired records without deleting them."""
+        cutoff = self._normalize_retention_now(now)
+        row = self._db.execute(
+            "SELECT COUNT(*) AS total FROM record_retention_index WHERE expires_at <= ?",
+            (cutoff,),
+        ).fetchone()
+        return int(row["total"])
+
+    def purge_expired(self, *, now=None, limit: int = 500) -> int:
+        """Purge a bounded batch, keeping only body-free record-ID tombstones."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10000:
+            raise ValueError("limit must be an integer between 1 and 10000.")
+        cutoff = self._normalize_retention_now(now)
+        self._db.execute("BEGIN IMMEDIATE")
+        try:
+            rows = self._db.execute(
+                "SELECT record_id FROM record_retention_index "
+                "WHERE expires_at <= ? ORDER BY expires_at, record_id LIMIT ?",
+                (cutoff, limit),
+            ).fetchall()
+            ids = [row["record_id"] for row in rows]
+            if not ids:
+                self._db.commit()
+                return 0
+            purged_at = datetime.now(timezone.utc).isoformat()
+            for record_id in ids:
+                self._db.execute(
+                    "INSERT OR IGNORE INTO record_retention_tombstones(record_id, purged_at) VALUES (?, ?)",
+                    (record_id, purged_at),
+                )
+                if self.fts_available:
+                    self._db.execute("DELETE FROM records_fts WHERE record_id = ?", (record_id,))
+                self._db.execute("DELETE FROM records WHERE record_id = ?", (record_id,))
+            self._db.commit()
+            return len(ids)
+        except Exception:
+            self._db.rollback()
+            raise
+
+    def _is_expired(self, record_id: str, *, now=None) -> bool:
+        cutoff = self._normalize_retention_now(now)
+        return self._db.execute(
+            "SELECT 1 FROM record_retention_index WHERE record_id = ? AND expires_at <= ?",
+            (record_id, cutoff),
+        ).fetchone() is not None
 
     def close(self) -> None:
         self._db.close()
@@ -273,15 +360,48 @@ class SQLiteKnowledgeStore:
                 self._db.rollback()
                 return False
 
+            retired = self._db.execute(
+                "SELECT 1 FROM record_retention_tombstones WHERE record_id = ?", (record.record_id,)
+            ).fetchone()
+            if retired is not None:
+                self._db.rollback()
+                return False
+
             existing = self._db.execute(
-                "SELECT fingerprint FROM records WHERE record_id = ?", (record.record_id,)
+                "SELECT fingerprint, data_json FROM records WHERE record_id = ?", (record.record_id,)
             ).fetchone()
             if existing:
                 if existing["fingerprint"] != record.fingerprint:
                     raise RecordConflictError(
                         f"record_id {record.record_id!r} already exists with different content; create a new revision record."
                     )
-                self._db.rollback()
+                current = self._db.execute(
+                    "SELECT expires_at FROM record_retention_index WHERE record_id = ?",
+                    (record.record_id,),
+                ).fetchone()
+                current_expiry = current["expires_at"] if current else None
+                incoming_expiry = record.expires_at
+                # Re-imports may shorten a TTL but cannot extend an existing expiry.
+                if current_expiry is None:
+                    effective_expiry = incoming_expiry
+                elif incoming_expiry is None:
+                    effective_expiry = current_expiry
+                else:
+                    effective_expiry = min(current_expiry, incoming_expiry)
+                if effective_expiry != current_expiry:
+                    data = json.loads(existing["data_json"])
+                    data["expires_at"] = effective_expiry
+                    self._db.execute(
+                        "UPDATE records SET data_json = ? WHERE record_id = ?",
+                        (json.dumps(data, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")), record.record_id),
+                    )
+                    if effective_expiry is not None:
+                        self._db.execute(
+                            "INSERT INTO record_retention_index(record_id, expires_at) VALUES (?, ?) "
+                            "ON CONFLICT(record_id) DO UPDATE SET expires_at=excluded.expires_at",
+                            (record.record_id, effective_expiry),
+                        )
+                self._db.commit()
                 return False
 
             data_json = json.dumps(
@@ -303,6 +423,11 @@ class SQLiteKnowledgeStore:
                     record.source_revision or "",
                 ),
             )
+            if record.expires_at is not None:
+                self._db.execute(
+                    "INSERT INTO record_retention_index(record_id, expires_at) VALUES (?, ?)",
+                    (record.record_id, record.expires_at),
+                )
             if self.fts_available:
                 self._db.execute(
                     "INSERT INTO records_fts(record_id, index_text) VALUES (?, ?)",
@@ -315,6 +440,8 @@ class SQLiteKnowledgeStore:
             raise
 
     def _record(self, record_id: str, access: AccessContext) -> KnowledgeRecord | None:
+        if self._is_expired(record_id):
+            return None
         row = self._db.execute(
             "SELECT data_json FROM records WHERE record_id = ?", (record_id,)
         ).fetchone()
@@ -347,7 +474,7 @@ class SQLiteKnowledgeStore:
         ).fetchall()
         for row in rows:
             record = KnowledgeRecord.from_dict(json.loads(row["data_json"]))
-            if access.can_read(record):
+            if access.can_read(record) and not self._is_expired(record.record_id):
                 return record
         return None
 
@@ -418,7 +545,13 @@ class SQLiteKnowledgeStore:
         return terms[:32]
 
     def _visible_records(self, access: AccessContext, projects: set[str] | None) -> list[KnowledgeRecord]:
-        rows = self._db.execute("SELECT data_json FROM records").fetchall()
+        cutoff = self._normalize_retention_now()
+        rows = self._db.execute(
+            "SELECT r.data_json FROM records AS r "
+            "LEFT JOIN record_retention_index AS t ON t.record_id = r.record_id "
+            "WHERE t.expires_at IS NULL OR t.expires_at > ?",
+            (cutoff,),
+        ).fetchall()
         visible: list[KnowledgeRecord] = []
         for row in rows:
             record = KnowledgeRecord.from_dict(json.loads(row["data_json"]))
@@ -450,7 +583,7 @@ class SQLiteKnowledgeStore:
             hits: list[tuple[KnowledgeRecord, float]] = []
             for row in rows:
                 record = KnowledgeRecord.from_dict(json.loads(row["data_json"]))
-                if not access.can_read(record) or (project_set is not None and not project_set.intersection(record.projects)):
+                if self._is_expired(record.record_id) or not access.can_read(record) or (project_set is not None and not project_set.intersection(record.projects)):
                     continue
                 hits.append((record, float(row["rank"])))
                 if len(hits) >= limit:
@@ -509,7 +642,7 @@ class SQLiteKnowledgeStore:
                     f"expected {row['dimensions']}, received {len(q)}."
                 )
             record = KnowledgeRecord.from_dict(json.loads(row["data_json"]))
-            if not access.can_read(record) or (project_set is not None and not project_set.intersection(record.projects)):
+            if self._is_expired(record.record_id) or not access.can_read(record) or (project_set is not None and not project_set.intersection(record.projects)):
                 continue
             vector = struct.unpack(f"!{row['dimensions']}d", row["vector"])
             scored.append((record, self._cosine(q, vector)))

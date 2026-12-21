@@ -160,6 +160,7 @@ class KnowledgeRecord:
     concepts: tuple[str, ...] = ()
     required_scopes: tuple[str, ...] = ("owner:private",)
     evidence_refs: tuple[str, ...] = ()
+    expires_at: str | None = None
 
     def __post_init__(self) -> None:
         limits = {
@@ -187,6 +188,8 @@ class KnowledgeRecord:
         object.__setattr__(self, "ingested_at", normalized_ingested_at)
         normalized_observed_at = _timestamp(self.observed_at, "observed_at", optional=True)
         object.__setattr__(self, "observed_at", normalized_observed_at)
+        normalized_expires_at = _timestamp(self.expires_at, "expires_at", optional=True)
+        object.__setattr__(self, "expires_at", normalized_expires_at)
 
         for field, max_bytes in (("source_revision", 1024), ("actor_ref", 512)):
             normalized = _text(getattr(self, field), field, optional=True)
@@ -224,6 +227,7 @@ class KnowledgeRecord:
             "required_scopes": list(self.required_scopes),
             "payload": _thaw_json(self.payload),
             "evidence_refs": list(self.evidence_refs),
+            "expires_at": self.expires_at,
         }
 
     @classmethod
@@ -233,7 +237,7 @@ class KnowledgeRecord:
         allowed = {
             "record_id", "kind", "status", "source_platform", "source_id", "source_uri",
             "source_revision", "observed_at", "ingested_at", "actor_ref", "domains",
-            "projects", "concepts", "required_scopes", "payload", "evidence_refs",
+            "projects", "concepts", "required_scopes", "payload", "evidence_refs", "expires_at",
         }
         unknown = set(value) - allowed
         if unknown:
@@ -245,6 +249,7 @@ class KnowledgeRecord:
         """Fingerprint source knowledge, not the time this copy was ingested."""
         canonical_record = self.to_dict()
         canonical_record.pop("ingested_at")
+        canonical_record.pop("expires_at")
         canonical = json.dumps(
             canonical_record, ensure_ascii=False, allow_nan=False,
             sort_keys=True, separators=(",", ":"),

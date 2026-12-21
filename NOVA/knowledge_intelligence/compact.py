@@ -8,7 +8,8 @@ from typing import Any
 from .records import KnowledgeRecord
 
 
-FORMAT_ID = "NKR1"
+FORMAT_ID = "NKR2"
+LEGACY_FORMAT_ID = "NKR1"
 
 
 def encode_compact(record: KnowledgeRecord) -> str:
@@ -31,6 +32,7 @@ def encode_compact(record: KnowledgeRecord) -> str:
         list(record.required_scopes),
         record.to_dict()["payload"],
         list(record.evidence_refs),
+        record.expires_at,
     ]
     return json.dumps(row, ensure_ascii=False, allow_nan=False, separators=(",", ":"), sort_keys=False)
 
@@ -42,11 +44,20 @@ def decode_compact(encoded: str) -> KnowledgeRecord:
         row = json.loads(encoded)
     except (json.JSONDecodeError, RecursionError) as exc:
         raise ValueError("encoded record is not valid compact JSON.") from exc
-    if not isinstance(row, list) or len(row) != 17 or row[0] != FORMAT_ID:
+    if not isinstance(row, list):
         raise ValueError("encoded record has an unsupported format or field count.")
-    fields = (
-        "record_id", "kind", "status", "source_platform", "source_id", "source_uri",
-        "source_revision", "observed_at", "ingested_at", "actor_ref", "domains", "projects",
-        "concepts", "required_scopes", "payload", "evidence_refs",
-    )
+    if row[0] == LEGACY_FORMAT_ID and len(row) == 17:
+        fields = (
+            "record_id", "kind", "status", "source_platform", "source_id", "source_uri",
+            "source_revision", "observed_at", "ingested_at", "actor_ref", "domains", "projects",
+            "concepts", "required_scopes", "payload", "evidence_refs",
+        )
+    elif row[0] == FORMAT_ID and len(row) == 18:
+        fields = (
+            "record_id", "kind", "status", "source_platform", "source_id", "source_uri",
+            "source_revision", "observed_at", "ingested_at", "actor_ref", "domains", "projects",
+            "concepts", "required_scopes", "payload", "evidence_refs", "expires_at",
+        )
+    else:
+        raise ValueError("encoded record has an unsupported format or field count.")
     return KnowledgeRecord.from_dict(dict(zip(fields, row[1:], strict=True)))
