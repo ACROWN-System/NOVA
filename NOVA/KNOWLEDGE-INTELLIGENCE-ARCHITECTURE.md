@@ -320,3 +320,8 @@ The new `slack_capabilities.py` module exposes a reviewed `ConnectorManifest` ca
 The general connector schema now carries optional provider token types and verified plan entitlements. This prevents an operation requiring a user token from being authorised by a bot token, and prevents Slack Lists operations unless the workspace's Lists entitlement has been verified. Write operations in the catalog require explicit action confirmation. The manifest is only a catalog; it does not prove or create provider grants. The connected ChatGPT Slack OAuth scopes are not exportable and do not grant the separate NOVA API token any permission.
 
 The catalog omits deprecated reminders and the deprecated `files.upload` method. It names the current external file upload flow and records that Slack Lists require a paid workspace. Those capabilities are not yet implemented as full NOVA adapters; only Slack message history/thread reads and signed message lifecycle event handling are implemented offline.
+
+
+## 25. Discord-native capability model
+
+The `discord_capabilities.py` catalog demonstrates that provider requirements are not always OAuth scopes. Discord operations can depend on application installation scopes, Gateway intents (including privileged intents), and effective guild/channel permissions. `CapabilitySpec.provider_requirements` and `ConnectorAuthorization.verified_requirements` model those prerequisites independently. Bot DM receipt is intentionally distinct from a user's complete private DM history. Voice and scheduled-event features remain native capabilities. No live Discord app or connection has been activated.

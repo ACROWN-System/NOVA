@@ -9,6 +9,7 @@ from .github_source import GitHubAPIError, GitHubPage, GitHubSourceAdapter, GitH
 from .slack_source import SlackAPIError, SlackConversationRef, SlackPage, SlackSourceAdapter, SlackThreadRef, SlackTransport, UrllibSlackTransport
 from .slack_events import SlackEventApplyResult, SlackEventConsumer, SlackEventError, SlackEventReceiver, SlackSignatureError, SlackWebhookDelivery, verify_slack_signature
 from .slack_capabilities import build_slack_manifest
+from .discord_capabilities import build_discord_manifest
 from .providers import EmbeddingProvider
 from .records import AccessContext, KnowledgeRecord
 from .store import RecordConflictError, SearchHit, SQLiteKnowledgeStore
@@ -47,6 +48,7 @@ __all__ = [
     "SlackTransport",
     "UrllibSlackTransport",
     "build_slack_manifest",
+    "build_discord_manifest",
     "SlackEventApplyResult",
     "SlackEventConsumer",
     "SlackEventError",

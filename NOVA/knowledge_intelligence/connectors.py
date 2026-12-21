@@ -65,6 +65,7 @@ class CapabilitySpec:
     requires_confirmation: bool = False
     provider_token_types: tuple[str, ...] = ()
     required_entitlements: tuple[str, ...] = ()
+    provider_requirements: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "name", _name(self.name, "capability name"))
@@ -80,6 +81,10 @@ class CapabilitySpec:
         object.__setattr__(
             self, "required_entitlements",
             tuple(sorted(_scope_set(self.required_entitlements, "required_entitlements"))),
+        )
+        object.__setattr__(
+            self, "provider_requirements",
+            tuple(sorted(_scope_set(self.provider_requirements, "provider_requirements"))),
         )
 
 
@@ -137,6 +142,7 @@ class ConnectorAuthorization:
     authorization_ref: str | None = None
     provider_token_type: str | None = None
     verified_entitlements: frozenset[str] = frozenset()
+    verified_requirements: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "platform_id", _name(self.platform_id, "platform_id"))
@@ -163,6 +169,10 @@ class ConnectorAuthorization:
             self, "verified_entitlements",
             _scope_set(self.verified_entitlements, "verified_entitlements"),
         )
+        object.__setattr__(
+            self, "verified_requirements",
+            _scope_set(self.verified_requirements, "verified_requirements"),
+        )
 
     def permits(
         self,
@@ -183,6 +193,8 @@ class ConnectorAuthorization:
         if spec.provider_token_types and self.provider_token_type not in spec.provider_token_types:
             return False
         if not set(spec.required_entitlements).issubset(self.verified_entitlements):
+            return False
+        if not set(spec.provider_requirements).issubset(self.verified_requirements):
             return False
         if _resource(resource_ref) not in self.resource_refs:
             return False

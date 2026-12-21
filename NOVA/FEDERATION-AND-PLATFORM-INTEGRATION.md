@@ -271,3 +271,8 @@ The data-layer qualification in `NOVA/knowledge_intelligence/MEMORY-INTEGRITY-QU
 `build_slack_manifest()` records the separate Slack capabilities and native API mappings. It is a schema/catalog and not evidence that a given app has been granted the scope. The caller must obtain the current OAuth scope grant and exact resources from the same app installation before constructing `ConnectorAuthorization`.
 
 Connector policy now supports token-type restrictions and verified plan entitlements. The self-profile update capability requires a user token; Lists capabilities require a verified `slack:workspace:lists` entitlement because Slack Lists are only available on paid workspaces. Message/file/canvas/list/profile writes and invitations require action confirmation. Deprecated reminders and legacy `files.upload` are excluded. The NOVA REST adapter for non-message Slack resources has not yet been implemented.
+
+
+### Discord-specific provider requirements
+
+Discord capabilities can depend on OAuth installation scopes, Gateway intents and effective channel permissions. `CapabilitySpec.provider_requirements` and `ConnectorAuthorization.verified_requirements` keep these separate. Guild message-content ingestion requires both the appropriate message intents and channel read permissions. Bot DMs are distinct from a user's general private DM history. Voice and scheduled-event features remain separate native capabilities. No live Discord app or connection is activated.

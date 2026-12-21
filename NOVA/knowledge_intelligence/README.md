@@ -12,6 +12,7 @@ This package is the source-independent implementation of the Global Knowledge In
 - slack_source.py — read-only, resource-scoped Slack conversation and selected-thread adapter with bounded time windows.
 - slack_events.py — Slack Events API raw-body signature verifier and allowlisted message lifecycle event normalizer/consumer.
 - slack_capabilities.py — documented Slack API scopes, capability catalog, native feature mappings, and write confirmation defaults.
+- discord_capabilities.py — Discord OAuth scopes, Gateway intents, channel permission bits, voice/interactions and bot-DM capability contracts.
 - ingest_slack.py — explicit local CLI for Slack imports; it never runs automatically.
 - providers.py — model-neutral interface for future embedding providers; it makes no network calls.
 - federation.py — entity representations, directed relationships, explicit access grants, and entity-specific access contexts.
@@ -243,3 +244,12 @@ Current capability notes:
 - Legacy `reminders.add` is deprecated/non-functional and deliberately omitted.
 - The profile capability is self-profile only and requires a user token. Workspace-wide custom profile field definitions remain an administrator operation and are not included.
 - The current Slack API reader/Event consumer still only handles messages and message lifecycle. File content, canvases, Lists, profile read/write and other features are catalogued but do not yet have NOVA REST adapters.
+
+
+## Discord capability manifest
+
+Use `build_discord_manifest()` to obtain the Discord-native capability catalog. It distinguishes server messages and threads, member/presence data, interactions, voice state/connect/speak, scheduled events, reactions, and messages sent directly to the installed bot.
+
+The manifest models Gateway intents and Discord channel/server permission bits separately from OAuth scopes. `ConnectorAuthorization.verified_requirements` must be populated from the actual application configuration and resource permissions; bot installation alone is not proof that it can read message content. The private-message capability is deliberately named `bot_dm.receive`: this means messages sent to the bot, not a user's complete private DM history.
+
+The manifest is a policy catalog, not a live connector. No Discord app has been created or installed, no Gateway connection has been opened, and no user/server data has been imported.
