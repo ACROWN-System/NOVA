@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import json
 import math
 import re
@@ -123,6 +124,36 @@ class SQLiteKnowledgeStore:
 
     def get_record(self, record_id: str, access: AccessContext) -> KnowledgeRecord | None:
         return self._record(record_id, access)
+
+    def find_latest_source_record(
+        self,
+        source_platform: str,
+        source_id: str,
+        access: AccessContext,
+    ) -> KnowledgeRecord | None:
+        """Find the newest accessible revision for a stable source identifier.
+
+        This initial SQLite implementation scans record metadata. It is intended
+        for small/local stores; a larger backend should index these source keys.
+        """
+        if not all(isinstance(value, str) and value.strip() for value in (source_platform, source_id)):
+            raise ValueError("source_platform and source_id must be non-empty strings.")
+        rows = self._db.execute("SELECT data_json FROM records").fetchall()
+        candidates: list[tuple[datetime, str, KnowledgeRecord]] = []
+        for row in rows:
+            record = KnowledgeRecord.from_dict(json.loads(row["data_json"]))
+            if (
+                record.source_platform != source_platform
+                or record.source_id != source_id
+                or not access.can_read(record)
+            ):
+                continue
+            stamp = record.observed_at or record.ingested_at
+            observed = datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(timezone.utc)
+            candidates.append((observed, record.source_revision or "", record))
+        if not candidates:
+            return None
+        return max(candidates, key=lambda item: (item[0], item[1], item[2].record_id))[2]
 
     def add_relation(
         self,
@@ -293,14 +324,16 @@ class SQLiteKnowledgeStore:
             current_id, depth, path, origin_id = queue.popleft()
             if depth >= max_depth:
                 continue
-            # shares_mechanism_with is symmetric; transfer and dependency
-            # relations remain directional so graph traversal cannot invent
-            # a reverse applicability claim.
+            # shared-mechanism edges are symmetric. A discussion can be
+            # navigated backwards from its parent as has_contribution, while
+            # transfer/dependency edges remain directional.
             rows = self._db.execute(
                 "SELECT target_id, predicate FROM relations WHERE source_id = ? "
                 "UNION ALL "
-                "SELECT source_id AS target_id, predicate FROM relations "
-                "WHERE target_id = ? AND predicate = 'shares_mechanism_with' "
+                "SELECT source_id AS target_id, "
+                "CASE WHEN predicate = 'discussed_in' THEN 'has_contribution' ELSE predicate END AS predicate "
+                "FROM relations WHERE target_id = ? "
+                "AND predicate IN ('shares_mechanism_with', 'discussed_in') "
                 "ORDER BY predicate, target_id",
                 (current_id, current_id),
             ).fetchall()
