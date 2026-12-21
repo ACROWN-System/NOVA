@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from NOVA.knowledge_intelligence.cli import main
 from NOVA.knowledge_intelligence.records import KnowledgeRecord
@@ -93,6 +94,27 @@ class KnowledgeConsoleTests(unittest.TestCase):
         args, passthrough = parser.parse_known_args(["import-slack", *import_args])
         self.assertEqual(args.command, "import-slack")
         self.assertEqual(passthrough, import_args)
+
+    def test_unified_cli_forwards_discover_and_import_options_to_platform_commands(self):
+        from NOVA.knowledge_intelligence.cli import main as nova_main
+
+        discover_args = [
+            "--prompt-token", "--provider-scope", "im:read",
+            "--provider-scope", "mpim:read",
+        ]
+        with patch("NOVA.knowledge_intelligence.discover_slack.main", return_value=0) as discover:
+            self.assertEqual(nova_main(["discover-slack", *discover_args]), 0)
+        discover.assert_called_once_with(discover_args)
+
+        import_args = [
+            "--conversation", "D123ABC456:im",
+            "--oldest", "2026-12-01T00:00:00Z",
+            "--provider-scope", "im:history",
+            "--prompt-token",
+        ]
+        with patch("NOVA.knowledge_intelligence.ingest_slack.main", return_value=0) as importer:
+            self.assertEqual(nova_main(["import-slack", *import_args]), 0)
+        importer.assert_called_once_with(import_args)
 
     def test_unknown_options_are_not_silently_accepted_by_local_search(self):
         from NOVA.knowledge_intelligence.cli import build_parser
