@@ -331,8 +331,9 @@ The selector deliberately does not accept caller-supplied sets of "authorised"
 authority and approval references. It requires a configured resolver that
 verifies:
 
-- a collective authority mandate signed by at least two distinct pinned
-  governance-root principals;
+- a collective authority mandate signed by the explicitly configured
+  minimum number of distinct pinned governance-root principals (never fewer
+  than two);
 - an explicit `response_rule:approve` mandate scope, named eligible approvers,
   and a minimum quorum of at least two;
 - distinct eligible approver signatures on the approval decision;
