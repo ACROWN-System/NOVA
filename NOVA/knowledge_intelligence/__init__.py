@@ -1,7 +1,7 @@
 """NOVA's source-independent, cross-domain knowledge intelligence core."""
 
 from .compact import decode_compact, encode_compact
-from .ingest import IngestResult, KnowledgeSourceAdapter, ingest_from_adapter, ingest_records
+from .ingest import IngestResult, KnowledgeRelation, KnowledgeSourceAdapter, ingest_from_adapter, ingest_records
 from .github_source import GitHubAPIError, GitHubPage, GitHubSourceAdapter, GitHubTransport, UrllibGitHubTransport
 from .providers import EmbeddingProvider
 from .records import AccessContext, KnowledgeRecord
@@ -16,6 +16,7 @@ __all__ = [
     "GitHubTransport",
     "IngestResult",
     "KnowledgeRecord",
+    "KnowledgeRelation",
     "KnowledgeSourceAdapter",
     "RecordConflictError",
     "SearchHit",
