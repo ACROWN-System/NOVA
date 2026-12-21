@@ -83,6 +83,29 @@ class KnowledgeIntelligenceTests(unittest.TestCase):
         self.assertTrue(hits)
         self.assertEqual(hits[0].record.record_id, "project-y")
 
+    def test_latest_source_lookup_chooses_newest_accessible_revision(self):
+        first = make_record("source-old")
+        second_data = make_record("source-new").to_dict()
+        second_data["source_id"] = first.source_id
+        second_data["observed_at"] = "2026-12-22T10:00:00+05:30"
+        second = KnowledgeRecord.from_dict(second_data)
+        self.store.put_record(first)
+        self.store.put_record(second)
+
+        latest = self.store.find_latest_source_record("github", first.source_id, self.owner)
+        self.assertIsNotNone(latest)
+        self.assertEqual(latest.record_id, "source-new")
+
+    def test_latest_source_lookup_respects_access_scopes(self):
+        record = make_record("source-private", scopes=("owner:private", "repo:private"))
+        self.store.put_record(record)
+        self.assertIsNone(self.store.find_latest_source_record("github", record.source_id, self.owner))
+        access = AccessContext(frozenset({"owner:private", "repo:private"}))
+        self.assertEqual(
+            self.store.find_latest_source_record("github", record.source_id, access).record_id,
+            record.record_id,
+        )
+
     def test_explicit_project_filter_is_respected_when_requested(self):
         self.store.put_record(make_record("b", project="project-b"))
         self.store.put_record(make_record("y", project="project-y"))
