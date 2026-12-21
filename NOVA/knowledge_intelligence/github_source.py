@@ -19,7 +19,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from .records import KnowledgeRecord
+from .ingest import KnowledgeRelation
+from .records import AccessContext, KnowledgeRecord
 
 
 API_BASE = "https://api.github.com"
@@ -311,6 +312,7 @@ class GitHubSourceAdapter:
         self.now_factory = now_factory or (lambda: datetime.now(timezone.utc))
         self.checkpoint_after: str | None = None
         self.complete_scan = False
+        self._pending_relations: list[tuple[str, str, str, str]] = []
 
     def _validated_next(self, url: str, expected_path: str) -> str:
         parsed = urlparse(url)
@@ -488,6 +490,7 @@ class GitHubSourceAdapter:
         )
         if review:
             pull_number = self._pull_number(item.get("pull_request_url"))
+            parent_number = pull_number
             source_uri = self._validated_comment_uri(
                 item.get("html_url"), pull_number, comment_id, review=True
             ) or f"https://github.com/{self.repository_full_name}/pull/{pull_number}#discussion_r{comment_id}"
@@ -501,6 +504,7 @@ class GitHubSourceAdapter:
             }
         else:
             issue_number = self._issue_number(item.get("issue_url"))
+            parent_number = issue_number
             source_uri = self._validated_comment_uri(
                 item.get("html_url"), issue_number, comment_id, review=False
             ) or f"https://github.com/{self.repository_full_name}/{'pull' if issue_number in self._pull_numbers else 'issues'}/{issue_number}#issuecomment-{comment_id}"
@@ -519,7 +523,7 @@ class GitHubSourceAdapter:
             "updated_at": _iso(updated),
             "author_association": item.get("author_association") if isinstance(item.get("author_association"), str) else None,
         }
-        return KnowledgeRecord(
+        record = KnowledgeRecord(
             record_id=record_id,
             kind="contribution",
             status="attributed_claim",
@@ -537,6 +541,26 @@ class GitHubSourceAdapter:
             payload=payload,
             evidence_refs=(source_uri,),
         )
+        self._pending_relations.append(
+            (record.record_id, f"issue:{parent_number}", source_uri, _iso(created))
+        )
+        return record
+
+    def iter_relations(self, store) -> Iterable[KnowledgeRelation]:
+        """Link comments to the latest accessible issue or pull-request revision."""
+        access = AccessContext(frozenset(self.required_scopes))
+        for source_record_id, parent_source_id, source_uri, created_at in self._pending_relations:
+            parent = store.find_latest_source_record(
+                self.source_platform, parent_source_id, access
+            )
+            if parent is not None:
+                yield KnowledgeRelation(
+                    source_id=source_record_id,
+                    predicate="discussed_in",
+                    target_id=parent.record_id,
+                    source_uri=source_uri,
+                    created_at=created_at,
+                )
 
     def iter_records(self, checkpoint: str | None = None) -> Iterable[KnowledgeRecord]:
         prior = _parse_checkpoint(checkpoint, self.repository_full_name)
@@ -544,6 +568,7 @@ class GitHubSourceAdapter:
         self.complete_scan = False
         self.checkpoint_after = checkpoint
         self._pull_numbers: set[int] = set()
+        self._pending_relations = []
         streams = (
             ("issues", "issues", self._stream_params(self._query_since(prior.get("issues")), issues=True)),
             ("issue_comments", "issues/comments", self._stream_params(self._query_since(prior.get("issue_comments")))),
