@@ -60,8 +60,8 @@ def build_parser() -> argparse.ArgumentParser:
 def _init_database(database: Path) -> int:
     path = database.expanduser().resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open_local_knowledge_store(path):
-        pass
+    with open_local_knowledge_store(path) as store:
+        encryption_mode = store.encryption_mode
     if os.name != "nt":
         try:
             path.chmod(0o600)
@@ -73,7 +73,8 @@ def _init_database(database: Path) -> int:
         "database": str(path),
         "directory": str(path.parent),
         "file_permissions": "owner-only-requested" if os.name != "nt" else "inherited-user-profile-acl-not-independently-verified",
-        "encryption_at_rest": False,
+        "encryption_at_rest": encryption_mode != "plaintext",
+        "encryption_mode": encryption_mode,
     }, sort_keys=True))
     return 0
 
@@ -99,6 +100,7 @@ def _status(database: Path) -> int:
         }
         expired = store.count_expired()
         fts_available = store.fts_available
+        encryption_mode = store.encryption_mode
     print(json.dumps({
         "status": "ready",
         "database": str(path),
@@ -106,8 +108,8 @@ def _status(database: Path) -> int:
         "expired_records": expired,
         "full_text_search": fts_available,
         "records_by_platform": by_platform,
-        "encryption_at_rest": store.encryption_mode != "plaintext",
-        "encryption_mode": store.encryption_mode,
+        "encryption_at_rest": encryption_mode != "plaintext",
+        "encryption_mode": encryption_mode,
     }, sort_keys=True))
     return 0
 

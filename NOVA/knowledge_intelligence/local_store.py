@@ -123,6 +123,8 @@ class DPAPIEncryptedKnowledgeStore(SQLiteKnowledgeStore):
         self._closed = False
         super().__init__(":memory:")
         self.encryption_mode = "windows_dpapi_user"
+        self._db.execute("PRAGMA temp_store = MEMORY")
+        self._db.execute("PRAGMA secure_delete = ON")
         try:
             if self.path.exists():
                 if not self.path.is_file():
@@ -141,6 +143,8 @@ class DPAPIEncryptedKnowledgeStore(SQLiteKnowledgeStore):
                 self._db.deserialize(plaintext)
                 self._db.row_factory = sqlite3.Row
                 self._db.execute("PRAGMA foreign_keys = ON")
+                self._db.execute("PRAGMA temp_store = MEMORY")
+                self._db.execute("PRAGMA secure_delete = ON")
                 fts_row = self._db.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='records_fts'"
                 ).fetchone()

@@ -309,3 +309,12 @@ credentials and budget approval.
 - [Activity API subscriptions](https://docs.x.com/xdks/python/reference/clients/activity)
 - [Pay-per-use pricing and credit rules](https://docs.x.com/x-api/getting-started/pricing)
 - [Recent-post search endpoint](https://docs.x.com/x-api/posts/search-posts-recent)
+
+
+## Local operations
+
+See [LOCAL-OPERATIONS.md](LOCAL-OPERATIONS.md) for the Windows-first setup, DM discovery,
+the explicit Slack import procedure, search, and local retention maintenance.
+
+On Windows the local console and source-import commands use an authenticated Windows DPAPI
+snapshot by default. The encrypted database is tied to the current Windows user profile.

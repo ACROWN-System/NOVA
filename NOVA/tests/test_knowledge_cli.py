@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -23,7 +24,12 @@ class KnowledgeConsoleTests(unittest.TestCase):
             self.assertEqual(values[0]["status"], "initialized")
             self.assertEqual(values[1]["status"], "ready")
             self.assertEqual(values[1]["records"], 0)
-            self.assertFalse(values[1]["encryption_at_rest"])
+            self.assertEqual(values[0]["encryption_at_rest"], os.name == "nt")
+            self.assertEqual(values[1]["encryption_at_rest"], os.name == "nt")
+            self.assertEqual(
+                values[1]["encryption_mode"],
+                "windows_dpapi_user" if os.name == "nt" else "plaintext",
+            )
 
     def test_status_reports_missing_store_without_creating_it(self):
         with tempfile.TemporaryDirectory() as directory:
