@@ -502,6 +502,57 @@ class GitHubSourceAdapterTests(unittest.TestCase):
             {name: NOW for name in ("issues", "issue_comments", "review_comments")},
         )
 
+    def test_checkpoint_rejects_duplicate_keys_unknown_fields_and_oversized_input(self):
+        adapter = self.make_adapter()
+        duplicate = (
+            '{"schema_version":1,"schema_version":1,'
+            '"repository":"ACROWN-System/NOVA","streams":{}}'
+        )
+        unknown = json.dumps(
+            {
+                "schema_version": 1,
+                "repository": "ACROWN-System/NOVA",
+                "streams": {},
+                "unexpected": True,
+            }
+        )
+        oversized = json.dumps(
+            {
+                "schema_version": 1,
+                "repository": "ACROWN-System/NOVA",
+                "streams": {},
+                "padding": "x" * (33 * 1024),
+            }
+        )
+        for candidate, expected in (
+            (duplicate, "duplicate JSON keys"),
+            (unknown, "schema or repository"),
+            (oversized, "exceeds the 32768-byte limit"),
+        ):
+            with self.subTest(expected=expected):
+                with self.assertRaisesRegex(ValueError, expected):
+                    list(adapter.iter_records(candidate))
+
+    def test_checkpoint_rejects_invalid_resumption_cursors(self):
+        adapter = self.make_adapter()
+        base = {
+            "schema_version": 2,
+            "repository": "ACROWN-System/NOVA",
+            "streams": {},
+        }
+        invalid_cursors = (
+            {"issues": {"page": "1"}},
+            {"issues": {"page": "9999999999999"}},
+            {"issues": {"after": "cursor\ninjected"}},
+            {"issues": {"after": "a", "before": "b"}},
+            {"issues": {"unknown": "cursor"}},
+        )
+        for cursor_map in invalid_cursors:
+            checkpoint = json.dumps({**base, "continuations": cursor_map})
+            with self.subTest(cursor_map=cursor_map):
+                with self.assertRaises(ValueError):
+                    list(adapter.iter_records(checkpoint))
+
     def test_checkpoint_stores_high_watermark_and_applies_overlap_to_next_request(self):
         checkpoint = json.dumps(
             {
