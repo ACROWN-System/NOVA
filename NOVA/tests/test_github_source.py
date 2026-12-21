@@ -1,0 +1,347 @@
+import json
+import unittest
+from datetime import datetime, timezone
+from urllib.parse import parse_qs, urlparse
+
+from NOVA.knowledge_intelligence import (
+    AccessContext,
+    GitHubAPIError,
+    GitHubPage,
+    GitHubSourceAdapter,
+    KnowledgeRecord,
+    SQLiteKnowledgeStore,
+    ingest_from_adapter,
+)
+
+
+NOW = "2026-12-21T12:00:00Z"
+UPDATED = "2026-12-21T11:45:00Z"
+
+
+class FakeTransport:
+    def __init__(self, routes=None):
+        self.routes = routes or {}
+        self.requests = []
+
+    def get(self, url):
+        self.requests.append(url)
+        parsed = urlparse(url)
+        params = parse_qs(parsed.query)
+        page = int(params.get("page", ["1"])[0])
+        response = self.routes.get((parsed.path, page), GitHubPage([], {}))
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+
+def user(user_id=7, login="contributor"):
+    return {"id": user_id, "login": login}
+
+
+def issue(number=1, *, is_pull=False, body="An issue body.", updated=UPDATED):
+    value = {
+        "id": 1000 + number,
+        "number": number,
+        "title": f"Record {number}",
+        "body": body,
+        "state": "open",
+        "created_at": "2026-12-20T10:00:00Z",
+        "updated_at": updated,
+        "user": user(10 + number, f"author{number}"),
+        "labels": [{"name": "Security Review"}],
+    }
+    if is_pull:
+        value["pull_request"] = {"url": f"https://api.github.com/repos/ACROWN-System/NOVA/pulls/{number}"}
+        value["draft"] = True
+    return value
+
+
+def issue_comment(comment_id=101, issue_number=1, *, is_pull=False, body="A discussion comment."):
+    section = "pull" if is_pull else "issues"
+    return {
+        "id": comment_id,
+        "issue_url": f"https://api.github.com/repos/ACROWN-System/NOVA/issues/{issue_number}",
+        "html_url": f"https://github.com/ACROWN-System/NOVA/{section}/{issue_number}#issuecomment-{comment_id}",
+        "body": body,
+        "created_at": "2026-12-21T11:00:00Z",
+        "updated_at": "2026-12-21T11:10:00Z",
+        "user": user(55, "reviewer"),
+        "author_association": "MEMBER",
+    }
+
+
+def review_comment(comment_id=201, pull_number=2, body="An inline review comment."):
+    return {
+        "id": comment_id,
+        "pull_request_url": f"https://api.github.com/repos/ACROWN-System/NOVA/pulls/{pull_number}",
+        "html_url": f"https://github.com/ACROWN-System/NOVA/pull/{pull_number}#discussion_r{comment_id}",
+        "path": "NOVA/example.py",
+        "line": 42,
+        "body": body,
+        "created_at": "2026-12-21T11:20:00Z",
+        "updated_at": "2026-12-21T11:30:00Z",
+        "user": user(77, "review-author"),
+        "author_association": "MEMBER",
+    }
+
+
+class GitHubSourceAdapterTests(unittest.TestCase):
+    def make_adapter(self, routes=None, **kwargs):
+        return GitHubSourceAdapter(
+            "ACROWN-System/NOVA",
+            transport=FakeTransport(routes),
+            now_factory=lambda: datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc),
+            **kwargs,
+        )
+
+    def test_reads_issues_issue_comments_and_inline_review_comments(self):
+        routes = {
+            ("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage(
+                [issue(1), issue(2, is_pull=True)], {}
+            ),
+            ("/repos/ACROWN-System/NOVA/issues/comments", 1): GitHubPage(
+                [issue_comment(101, 1), issue_comment(102, 2, is_pull=True)], {}
+            ),
+            ("/repos/ACROWN-System/NOVA/pulls/comments", 1): GitHubPage(
+                [review_comment()], {}
+            ),
+        }
+        transport = FakeTransport(routes)
+        adapter = GitHubSourceAdapter(
+            "ACROWN-System/NOVA",
+            transport=transport,
+            now_factory=lambda: datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc),
+        )
+
+        records = list(adapter.iter_records())
+
+        self.assertEqual(len(records), 5)
+        issue_records = [record for record in records if record.kind == "issue"]
+        contribution_records = [record for record in records if record.kind == "contribution"]
+        self.assertEqual(len(issue_records), 2)
+        self.assertEqual(len(contribution_records), 3)
+        self.assertEqual(issue_records[0].status, "attributed_claim")
+        pull_record = next(record for record in issue_records if record.payload["is_pull_request"])
+        self.assertEqual(pull_record.status, "proposal")
+        self.assertTrue(pull_record.payload["draft"])
+        self.assertIn("label-security-review", pull_record.concepts)
+
+        issue_discussion = next(record for record in contribution_records if record.source_id == "issue-comment:101")
+        self.assertEqual(issue_discussion.actor_ref, "github:user:55")
+        self.assertEqual(issue_discussion.payload["author_login"], "reviewer")
+        self.assertFalse(issue_discussion.payload["on_pull_request"])
+
+        pull_discussion = next(record for record in contribution_records if record.source_id == "issue-comment:102")
+        self.assertTrue(pull_discussion.payload["on_pull_request"])
+        self.assertIn("/pull/2#issuecomment-102", pull_discussion.source_uri)
+
+        inline = next(record for record in contribution_records if record.source_id == "review-comment:201")
+        self.assertEqual(inline.payload["file_path"], "NOVA/example.py")
+        self.assertEqual(inline.payload["line"], 42)
+        self.assertIn("#discussion_r201", inline.source_uri)
+
+        self.assertTrue(adapter.complete_scan)
+        checkpoint = json.loads(adapter.checkpoint_after)
+        self.assertEqual(checkpoint["schema_version"], 1)
+        self.assertEqual(checkpoint["repository"], "ACROWN-System/NOVA")
+        self.assertEqual(set(checkpoint["streams"]), {"issues", "issue_comments", "review_comments"})
+        self.assertTrue(all(record.required_scopes == ("owner:private",) for record in records))
+        self.assertTrue(all("body_excerpt" in record.payload for record in records))
+
+        issue_request = next(url for url in transport.requests if urlparse(url).path.endswith("/issues"))
+        self.assertEqual(parse_qs(urlparse(issue_request).query)["state"], ["all"])
+        self.assertEqual(parse_qs(urlparse(issue_request).query)["per_page"], ["100"])
+
+    def test_uses_github_link_header_for_pagination(self):
+        first_url = (
+            "https://api.github.com/repos/ACROWN-System/NOVA/issues"
+            "?state=all&sort=updated&direction=asc&per_page=100&page=2"
+        )
+        routes = {
+            ("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage(
+                [issue(1)],
+                {"link": f'<{first_url}>; rel="next", <{first_url}>; rel="last"'},
+            ),
+            ("/repos/ACROWN-System/NOVA/issues", 2): GitHubPage([issue(2)], {}),
+        }
+        transport = FakeTransport(routes)
+        adapter = self.make_adapter(routes)
+        adapter.transport = transport
+
+        records = list(adapter.iter_records())
+
+        self.assertEqual([r.payload["number"] for r in records if r.kind == "issue"], [1, 2])
+        self.assertEqual(
+            sum(1 for url in transport.requests if urlparse(url).path.endswith("/issues")),
+            2,
+        )
+        self.assertTrue(adapter.complete_scan)
+
+    def test_rejects_foreign_pagination_host_before_following_it(self):
+        routes = {
+            ("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage(
+                [issue(1)],
+                {"link": '<https://attacker.example/steal?page=2>; rel="next"'},
+            )
+        }
+        adapter = self.make_adapter(routes)
+        with self.assertRaisesRegex(ValueError, "escaped"):
+            list(adapter.iter_records())
+
+    def test_page_cap_prevents_checkpoint_advancement(self):
+        checkpoint = json.dumps(
+            {
+                "schema_version": 1,
+                "repository": "ACROWN-System/NOVA",
+                "streams": {"issues": "2026-12-20T10:00:00Z"},
+            }
+        )
+        next_url = (
+            "https://api.github.com/repos/ACROWN-System/NOVA/issues"
+            "?state=all&sort=updated&direction=asc&per_page=100&page=2"
+        )
+        routes = {
+            ("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage(
+                [issue(1)], {"link": f'<{next_url}>; rel="next"'}
+            )
+        }
+        adapter = self.make_adapter(routes, max_pages_per_stream=1)
+
+        list(adapter.iter_records(checkpoint))
+
+        self.assertFalse(adapter.complete_scan)
+        self.assertEqual(adapter.checkpoint_after, checkpoint)
+
+    def test_incremental_checkpoint_uses_independent_stream_watermarks(self):
+        checkpoint = json.dumps(
+            {
+                "schema_version": 1,
+                "repository": "ACROWN-System/NOVA",
+                "streams": {
+                    "issues": "2026-12-20T10:00:00Z",
+                    "issue_comments": "2026-12-20T11:00:00Z",
+                    "review_comments": "2026-12-20T12:00:00Z",
+                },
+            }
+        )
+        transport = FakeTransport()
+        adapter = self.make_adapter()
+        adapter.transport = transport
+
+        list(adapter.iter_records(checkpoint))
+
+        self.assertTrue(adapter.complete_scan)
+        self.assertEqual(json.loads(adapter.checkpoint_after)["streams"], json.loads(checkpoint)["streams"])
+        for url in transport.requests:
+            path = urlparse(url).path
+            query = parse_qs(urlparse(url).query)
+            if path.endswith("/issues") and not path.endswith("/comments"):
+                self.assertEqual(query["since"], ["2026-12-20T10:00:00Z"])
+            elif path.endswith("/issues/comments"):
+                self.assertEqual(query["since"], ["2026-12-20T11:00:00Z"])
+            elif path.endswith("/pulls/comments"):
+                self.assertEqual(query["since"], ["2026-12-20T12:00:00Z"])
+
+    def test_rejects_checkpoint_for_another_repository_or_invalid_schema(self):
+        wrong_repo = json.dumps(
+            {"schema_version": 1, "repository": "other/repo", "streams": {}}
+        )
+        wrong_type = json.dumps(
+            {"schema_version": True, "repository": "ACROWN-System/NOVA", "streams": {}}
+        )
+        adapter = self.make_adapter()
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            list(adapter.iter_records(wrong_repo))
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            list(adapter.iter_records(wrong_type))
+
+    def test_large_utf8_bodies_are_bounded_and_hash_preserved(self):
+        long_body = "🙂" * 1500
+        adapter = self.make_adapter(
+            {
+                ("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage([issue(body=long_body)], {}),
+            }
+        )
+        records = list(adapter.iter_records())
+        record = next(item for item in records if item.kind == "issue")
+
+        self.assertTrue(record.payload["body_truncated"])
+        self.assertEqual(record.payload["body_char_count"], 1500)
+        self.assertEqual(record.payload["body_byte_count"], len(long_body.encode("utf-8")))
+        self.assertLessEqual(len(record.payload["body_excerpt"].encode("utf-8")), 1200)
+        self.assertEqual(len(record.payload["body_sha256"]), 64)
+        self.assertLess(len(record.payload["body_excerpt"]), len(long_body))
+
+    def test_malicious_comment_html_url_is_not_retained(self):
+        malicious = issue_comment()
+        malicious["html_url"] = "https://attacker.example/fake"
+        adapter = self.make_adapter(
+            {
+                ("/repos/ACROWN-System/NOVA/issues/comments", 1): GitHubPage([malicious], {}),
+            }
+        )
+        records = list(adapter.iter_records())
+        comment = next(item for item in records if item.kind == "contribution")
+        self.assertTrue(comment.source_uri.startswith("https://github.com/ACROWN-System/NOVA/"))
+
+    def test_comment_must_reference_the_configured_repository(self):
+        foreign = issue_comment()
+        foreign["issue_url"] = "https://api.github.com/repos/other/repo/issues/1"
+        adapter = self.make_adapter(
+            {
+                ("/repos/ACROWN-System/NOVA/issues/comments", 1): GitHubPage([foreign], {}),
+            }
+        )
+        with self.assertRaisesRegex(ValueError, "outside the configured repository"):
+            list(adapter.iter_records())
+
+    def test_rate_limit_error_is_not_retried(self):
+        transport = FakeTransport(
+            {
+                ("/repos/ACROWN-System/NOVA/issues", 1): GitHubAPIError(
+                    403, retry_after="60"
+                )
+            }
+        )
+        adapter = self.make_adapter()
+        adapter.transport = transport
+
+        with self.assertRaises(GitHubAPIError):
+            list(adapter.iter_records())
+        self.assertEqual(len(transport.requests), 1)
+
+    def test_adapter_ingestion_returns_checkpoint_only_after_complete_scan(self):
+        adapter = self.make_adapter(
+            {
+                ("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage([issue(1)], {}),
+            }
+        )
+        with SQLiteKnowledgeStore() as store:
+            result = ingest_from_adapter(adapter, store)
+        self.assertTrue(result.complete_scan)
+        self.assertIsInstance(result.checkpoint_after, str)
+        self.assertEqual(result.inserted, 1)
+
+    def test_records_are_private_by_default_and_preserve_source_attribution(self):
+        adapter = self.make_adapter(
+            {
+                ("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage([issue(1)], {}),
+            }
+        )
+        record = next(adapter.iter_records())
+        self.assertEqual(record.required_scopes, ("owner:private",))
+        self.assertEqual(record.actor_ref, "github:user:11")
+        self.assertTrue(record.source_uri.startswith("https://github.com/ACROWN-System/NOVA/issues/1"))
+        self.assertEqual(record.observed_at, "2026-12-21T11:45:00Z")
+
+    def test_invalid_repository_and_body_limits_are_rejected(self):
+        with self.assertRaises(ValueError):
+            GitHubSourceAdapter("../bad/repo")
+        with self.assertRaises(ValueError):
+            GitHubSourceAdapter("owner/repo", stored_body_limit=20_000)
+        with self.assertRaises(ValueError):
+            GitHubSourceAdapter("owner/repo", excerpt_limit=6000, stored_body_limit=5000)
+
+
+if __name__ == "__main__":
+    unittest.main()
