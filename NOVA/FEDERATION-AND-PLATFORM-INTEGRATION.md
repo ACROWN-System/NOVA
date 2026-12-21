@@ -181,6 +181,27 @@ Before enabling each connector:
 
 The Python resolver/manifest registry in this PR is a deterministic policy model, not a complete identity-proofing or production authorization service. It validates bounded parent-grant chains and active issuer representations, but does not itself authenticate grant issuance, persist revocations, encrypt data, or provide a multi-tenant security boundary. A caller must refresh/re-evaluate authority at the protected resource boundary; the in-memory resolver cannot prove that an externally sourced status snapshot is current unless the optional freshness check is supplied. Those controls remain required before shared production use.
 
+Separately, `knowledge_intelligence/governance.py` now provides a cryptographic
+verification path for the deterministic representative-response registry. It
+requires out-of-band pinned Ed25519 public keys, at least two distinct
+governance-root signatures for mandate issuance and revocation, and the
+mandate-defined quorum of distinct eligible approvers for an exact immutable
+response-rule digest. Decisions carry signed evidence references. Selection
+also requires a short-lived, multi-root-signed status snapshot whose digest
+covers the complete supplied revocation set.
+
+This does **not** authenticate the original HSIAN key ceremony, appoint real
+approvers, validate the truth or existence of evidence records, or prove the
+legitimacy of a decision. The evidence references are signed provenance
+pointers, not independent truth certification. The Ed25519 adapter uses the
+optional `cryptography` package; offline tests use an explicitly test-only
+signature double. There are currently no provisioned HSIAN trust-anchor keys,
+no real collective mandate or approval signatures, no status-snapshot issuer,
+and no activated production authority. Without those independently governed
+inputs and the real cryptographic backend, the resolver cannot authorise a
+response. This implementation remains review-only and fail-closed.
+
+
 ## 9. Current implementation status
 
 | Capability | Status |
