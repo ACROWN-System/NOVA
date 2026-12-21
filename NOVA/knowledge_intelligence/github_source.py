@@ -231,6 +231,7 @@ def _parse_checkpoint(checkpoint: str | None, repository: str) -> dict[str, str]
         raise ValueError("GitHub checkpoint is not valid JSON.") from exc
     if (
         not isinstance(payload, dict)
+        or type(payload.get("schema_version")) is not int
         or payload.get("schema_version") != CHECKPOINT_SCHEMA
         or payload.get("repository") != repository
         or not isinstance(payload.get("streams"), dict)
@@ -492,10 +493,10 @@ class GitHubSourceAdapter:
             }
         else:
             issue_number = self._issue_number(item.get("issue_url"))
-            is_pull = issue_number in self._pull_numbers
             source_uri = self._validated_comment_uri(
                 item.get("html_url"), issue_number, comment_id, review=False
-            ) or f"https://github.com/{self.repository_full_name}/{'pull' if is_pull else 'issues'}/{issue_number}#issuecomment-{comment_id}"
+            ) or f"https://github.com/{self.repository_full_name}/{'pull' if issue_number in self._pull_numbers else 'issues'}/{issue_number}#issuecomment-{comment_id}"
+            is_pull = issue_number in self._pull_numbers or "/pull/" in source_uri
             comment_kind = "issue_comment"
             source_id = f"issue-comment:{comment_id}"
             extra = {"issue_number": issue_number, "on_pull_request": is_pull}
