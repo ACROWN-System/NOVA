@@ -199,6 +199,37 @@ class KnowledgeIntelligenceTests(unittest.TestCase):
         hits = self.store.search("lease fencing", self.owner, relation_depth=1, limit=5)
         self.assertEqual([hit.record.record_id for hit in hits], ["mechanism-source", "mechanism-target"])
 
+    def test_relationship_metadata_is_validated_and_timestamp_normalized(self):
+        source = make_record("relation-validation-source")
+        target = make_record("relation-validation-target")
+        self.store.put_record(source)
+        self.store.put_record(target)
+
+        self.assertTrue(
+            self.store.add_relation(
+                source.record_id,
+                "supports",
+                target.record_id,
+                " https://github.example/evidence/relation ",
+                "2026-12-21T04:30:00Z",
+            )
+        )
+        row = self.store._db.execute(
+            "SELECT source_uri, created_at FROM relations WHERE source_id = ?",
+            (source.record_id,),
+        ).fetchone()
+        self.assertEqual(row["source_uri"], "https://github.example/evidence/relation")
+        self.assertEqual(row["created_at"], "2026-12-21T04:30:00+00:00")
+
+        with self.assertRaisesRegex(ValueError, "different records"):
+            self.store.add_relation(source.record_id, "supports", source.record_id, "https://example.invalid", NOW)
+        with self.assertRaisesRegex(ValueError, "ISO-8601"):
+            self.store.add_relation(source.record_id, "supports", target.record_id, "https://example.invalid", "not-a-date")
+        with self.assertRaisesRegex(ValueError, "timezone"):
+            self.store.add_relation(source.record_id, "supports", target.record_id, "https://example.invalid", "2026-12-21T04:30:00")
+        with self.assertRaisesRegex(ValueError, "4096-byte"):
+            self.store.add_relation(source.record_id, "supports", target.record_id, "https://example.invalid/" + ("x" * 4100), NOW)
+
     def test_directional_transfer_relation_is_not_traversed_backwards(self):
         source = make_record("transfer-source", project="project-y", payload={"mechanism": "unique-source-method-omega"})
         target = make_record("transfer-target", project="project-b", payload={"mechanism": "unique-target-method-sigma"})
