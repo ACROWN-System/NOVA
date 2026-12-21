@@ -50,6 +50,15 @@ class SQLiteKnowledgeStore:
                 data_json TEXT NOT NULL,
                 index_text TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS record_source_index (
+                record_id TEXT PRIMARY KEY REFERENCES records(record_id) ON DELETE CASCADE,
+                source_platform TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                sort_at TEXT NOT NULL,
+                source_revision TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS record_source_lookup_idx
+                ON record_source_index(source_platform, source_id, sort_at DESC, source_revision DESC);
             CREATE TABLE IF NOT EXISTS relations (
                 source_id TEXT NOT NULL REFERENCES records(record_id) ON DELETE CASCADE,
                 predicate TEXT NOT NULL,
@@ -68,6 +77,7 @@ class SQLiteKnowledgeStore:
             );
             """
         )
+        self._backfill_source_index()
         self.fts_available = True
         try:
             self._db.execute(
@@ -76,6 +86,31 @@ class SQLiteKnowledgeStore:
             )
         except sqlite3.OperationalError:
             self.fts_available = False
+
+    def _backfill_source_index(self) -> None:
+        """One-time metadata backfill for SQLite stores created before the index."""
+        missing = self._db.execute(
+            "SELECT r.record_id, r.data_json FROM records AS r "
+            "LEFT JOIN record_source_index AS s ON s.record_id = r.record_id "
+            "WHERE s.record_id IS NULL"
+        ).fetchall()
+        if not missing:
+            return
+        with self._db:
+            for row in missing:
+                record = KnowledgeRecord.from_dict(json.loads(row["data_json"]))
+                self._db.execute(
+                    "INSERT OR IGNORE INTO record_source_index "
+                    "(record_id, source_platform, source_id, sort_at, source_revision) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (
+                        record.record_id,
+                        record.source_platform,
+                        record.source_id,
+                        record.observed_at or record.ingested_at,
+                        record.source_revision or "",
+                    ),
+                )
 
     def close(self) -> None:
         self._db.close()
@@ -106,6 +141,17 @@ class SQLiteKnowledgeStore:
                 "INSERT INTO records(record_id, fingerprint, data_json, index_text) VALUES (?, ?, ?, ?)",
                 (record.record_id, record.fingerprint, data_json, record.index_text),
             )
+            self._db.execute(
+                "INSERT INTO record_source_index(record_id, source_platform, source_id, sort_at, source_revision) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (
+                    record.record_id,
+                    record.source_platform,
+                    record.source_id,
+                    record.observed_at or record.ingested_at,
+                    record.source_revision or "",
+                ),
+            )
             if self.fts_available:
                 self._db.execute(
                     "INSERT INTO records_fts(record_id, index_text) VALUES (?, ?)",
@@ -133,30 +179,22 @@ class SQLiteKnowledgeStore:
         *,
         exclude_record_id: str | None = None,
     ) -> KnowledgeRecord | None:
-        """Find the newest accessible revision for a stable source identifier.
-
-        This initial SQLite implementation scans record metadata. It is intended
-        for small/local stores; a larger backend should index these source keys.
-        """
+        """Find the newest accessible revision through the indexed source key."""
         if not all(isinstance(value, str) and value.strip() for value in (source_platform, source_id)):
             raise ValueError("source_platform and source_id must be non-empty strings.")
-        rows = self._db.execute("SELECT data_json FROM records").fetchall()
-        candidates: list[tuple[datetime, str, KnowledgeRecord]] = []
+        rows = self._db.execute(
+            "SELECT r.data_json FROM record_source_index AS s "
+            "JOIN records AS r ON r.record_id = s.record_id "
+            "WHERE s.source_platform = ? AND s.source_id = ? "
+            "AND (? IS NULL OR s.record_id != ?) "
+            "ORDER BY s.sort_at DESC, s.source_revision DESC, s.record_id DESC",
+            (source_platform, source_id, exclude_record_id, exclude_record_id),
+        ).fetchall()
         for row in rows:
             record = KnowledgeRecord.from_dict(json.loads(row["data_json"]))
-            if (
-                record.source_platform != source_platform
-                or record.source_id != source_id
-                or record.record_id == exclude_record_id
-                or not access.can_read(record)
-            ):
-                continue
-            stamp = record.observed_at or record.ingested_at
-            observed = datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(timezone.utc)
-            candidates.append((observed, record.source_revision or "", record))
-        if not candidates:
-            return None
-        return max(candidates, key=lambda item: (item[0], item[1], item[2].record_id))[2]
+            if access.can_read(record):
+                return record
+        return None
 
     def add_relation(
         self,
