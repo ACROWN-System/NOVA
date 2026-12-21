@@ -5,7 +5,7 @@ This package is the source-independent implementation of the Global Knowledge In
 ## Components
 
 - records.py — compact, provenance-bearing KnowledgeRecord and scope-based AccessContext.
-- compact.py — versioned NKR1 compact JSON envelope.
+- compact.py — versioned NKR2 compact JSON envelope with NKR1 read compatibility.
 - store.py — SQLite records, relations, optional FTS5, stored vectors, hybrid retrieval, and bounded graph expansion.
 - ingest.py — source-neutral adapter contract and idempotent ingestion with checkpoint reporting.
 - github_source.py — read-only, incremental GitHub adapter for issues/PR summaries, issue comments, and inline PR review comments.
@@ -13,7 +13,8 @@ This package is the source-independent implementation of the Global Knowledge In
 - slack_events.py — Slack Events API raw-body signature verifier and allowlisted message lifecycle event normalizer/consumer.
 - slack_capabilities.py — documented Slack API scopes, capability catalog, native feature mappings, and write confirmation defaults.
 - discord_capabilities.py — Discord OAuth scopes, Gateway intents, channel permission bits, voice/interactions and bot-DM capability contracts.
-- ingest_slack.py — explicit local CLI for Slack imports; it never runs automatically.
+- ingest_slack.py — explicit local CLI for Slack imports; optional `--retention-days` applies a local TTL.
+- maintenance.py — dry-run-first local expiry cleanup; deletion requires explicit `--apply`.
 - providers.py — model-neutral interface for future embedding providers; it makes no network calls.
 - federation.py — entity representations, directed relationships, explicit access grants, and entity-specific access contexts.
 - connectors.py — platform capability manifests, exact resource allowlists, provider-scope checks, NOVA operation gates, expiry, and confirmation controls.
@@ -253,3 +254,18 @@ Use `build_discord_manifest()` to obtain the Discord-native capability catalog. 
 The manifest models Gateway intents and Discord channel/server permission bits separately from OAuth scopes. `ConnectorAuthorization.verified_requirements` must be populated from the actual application configuration and resource permissions; bot installation alone is not proof that it can read message content. The private-message capability is deliberately named `bot_dm.receive`: this means messages sent to the bot, not a user's complete private DM history.
 
 The manifest is a policy catalog, not a live connector. No Discord app has been created or installed, no Gateway connection has been opened, and no user/server data has been imported.
+
+
+## Temporary local retention
+
+Records may carry an optional UTC `expires_at` timestamp. Slack imports can set it with
+`--retention-days N` (1–3650); omitting the flag means no automatic expiry. This policy
+applies only to NOVA's local SQLite copy and does not alter source-platform history.
+Re-importing can shorten an existing TTL but can never extend it.
+
+Expired records are excluded from direct, lexical, vector and relation-expanded retrieval.
+Run `python -m NOVA.knowledge_intelligence.maintenance --database PATH` to preview expired
+records. Add `--apply` to purge a bounded batch (default 500, maximum 10000). Purging removes
+the body, full-text index entry, relationships, embeddings and source index row, while keeping
+only a body-free record-ID tombstone to prevent stale replay. New compact encodings use NKR2;
+NKR1 records remain readable.

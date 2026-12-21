@@ -9,7 +9,7 @@ only to the transport and are never persisted or logged.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -325,6 +325,7 @@ class SlackSourceAdapter:
         excerpt_limit: int = DEFAULT_EXCERPT_BYTES,
         now_factory=None,
         workspace_id: str | None = None,
+        retention_seconds: int | None = None,
     ) -> None:
         refs = tuple(conversations)
         thread_refs = tuple(threads)
@@ -364,6 +365,11 @@ class SlackSourceAdapter:
         maximum_page_size = 999 if verified_tier3 else 15
         if isinstance(page_size, bool) or not isinstance(page_size, int) or not 1 <= page_size <= maximum_page_size:
             raise ValueError(f"page_size must be between 1 and {maximum_page_size} for this Slack rate tier.")
+        if retention_seconds is not None and (
+            isinstance(retention_seconds, bool) or not isinstance(retention_seconds, int)
+            or not 1 <= retention_seconds <= 315_360_000
+        ):
+            raise ValueError("retention_seconds must be between 1 second and 10 years.")
         if isinstance(stored_text_limit, bool) or not isinstance(stored_text_limit, int) or not 1 <= stored_text_limit <= MAX_TEXT_BYTES:
             raise ValueError(f"stored_text_limit must be between 1 and {MAX_TEXT_BYTES}.")
         if isinstance(excerpt_limit, bool) or not isinstance(excerpt_limit, int) or not 1 <= excerpt_limit <= stored_text_limit:
@@ -395,6 +401,7 @@ class SlackSourceAdapter:
         self.stored_text_limit = stored_text_limit
         self.excerpt_limit = excerpt_limit
         self.workspace_id = _identifier(workspace_id, "workspace_id", limit=64) if workspace_id else None
+        self.retention_seconds = retention_seconds
         self.now_factory = now_factory or (lambda: datetime.now(timezone.utc))
         self.complete_scan = False
         self.checkpoint_after: str | None = None
@@ -411,6 +418,7 @@ class SlackSourceAdapter:
         self._resource_fingerprint = _digest({
             "oldest": self.oldest,
             "latest": self.latest,
+            "retention_seconds": self.retention_seconds,
             "conversations": [
                 [ref.conversation_id, ref.conversation_type, list(ref.required_scopes)]
                 for ref in self.conversations
@@ -580,6 +588,11 @@ class SlackSourceAdapter:
         source_uri = f"https://app.slack.com/archives/{channel_id}/p{ts.replace('.', '')}"
         is_reply = thread_ts is not None and thread_ts != ts
         required_scopes = self._resource_scopes.get(channel_id, ("owner:private",))
+        ingested_at = self._scan_ingested_at or _iso_from_slack(self._now(), "ingestion")
+        expires_at = None
+        if self.retention_seconds is not None:
+            base_time = datetime.fromisoformat(ingested_at.replace("Z", "+00:00"))
+            expires_at = (base_time + timedelta(seconds=self.retention_seconds)).isoformat()
         record = KnowledgeRecord(
             record_id=record_id,
             kind="contribution" if is_reply else "conversation",
@@ -589,7 +602,8 @@ class SlackSourceAdapter:
             source_uri=source_uri,
             source_revision=revision,
             observed_at=_iso_from_slack(ts, "message"),
-            ingested_at=self._scan_ingested_at or _iso_from_slack(self._now(), "ingestion"),
+            ingested_at=ingested_at,
+            expires_at=expires_at,
             actor_ref=f"slack:user:{user_id}" if user_id else None,
             domains=("community-discussion",),
             concepts=("slack-message", "thread-reply" if is_reply else "thread-root"),

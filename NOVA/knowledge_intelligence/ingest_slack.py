@@ -95,6 +95,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--latest", help="Optional upper bound as a Slack epoch timestamp or timezone-aware ISO-8601.")
     parser.add_argument("--workspace-id")
     parser.add_argument("--provider-scope", action="append", default=[], help="Verified provider OAuth scope; repeat for each scope.")
+    parser.add_argument(
+        "--retention-days",
+        type=int,
+        help="Optional local retention TTL in whole days (1–3650); omitted means no automatic expiry.",
+    )
     parser.add_argument("--database", default="./nova-knowledge.sqlite3")
     parser.add_argument("--checkpoint", default="./nova-slack-checkpoint.json")
     parser.add_argument("--token-env", default="SLACK_TOKEN", help="Environment variable containing the explicit Slack user token.")
@@ -131,6 +136,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("Provide at least one --conversation or --thread.")
     if not args.provider_scope:
         parser.error("Provide the exact --provider-scope values granted to the Slack token.")
+    if args.retention_days is not None and not 1 <= args.retention_days <= 3650:
+        parser.error("--retention-days must be between 1 and 3650.")
     database = Path(args.database).expanduser()
     checkpoint = Path(args.checkpoint).expanduser()
     if _same_file(database, checkpoint):
@@ -151,6 +158,7 @@ def main(argv: list[str] | None = None) -> int:
             minimum_request_interval_seconds=args.minimum_request_interval_seconds,
             page_size=args.page_size,
             verified_tier3=args.verified_tier3,
+            retention_seconds=args.retention_days * 86400 if args.retention_days is not None else None,
         )
         saved = load_checkpoint(checkpoint)
         with SQLiteKnowledgeStore(str(database)) as store:
