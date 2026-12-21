@@ -11,7 +11,7 @@ import json
 import sqlite3
 from typing import Iterable
 
-from .representative import ResponseRule, _aware, _references
+from .governance import GovernanceRevocation, HSIANGovernanceResolver\nfrom .representative import ResponseRule, _aware
 
 
 class RuleRegistryError(ValueError):
@@ -114,22 +114,27 @@ class SQLiteResponseRuleRegistry:
         *,
         recorded_at: datetime,
         actor_ref: str,
-        verified_authority_refs: Iterable[str],
-        verified_decision_refs: Iterable[str],
+        governance_resolver: HSIANGovernanceResolver,
+        authority_mandates: Iterable,
+        approval_decisions: Iterable,
+        revocations: Iterable[GovernanceRevocation] = (),
     ) -> tuple[str, ...]:
-        """Register an approved rule only when its refs are externally verified.
-
-        Returns other active rule IDs sharing any trigger phrase. Such overlaps
-        are retained and surfaced; the selector will escalate differing answers.
-        """
+        """Register only after cryptographic mandate/quorum verification."""
         if not isinstance(rule, ResponseRule):
             raise RuleRegistryError("rule must be a ResponseRule.")
-        authorities = _references(verified_authority_refs, "verified_authority_refs")
-        decisions = _references(verified_decision_refs, "verified_decision_refs")
-        if rule.authority_ref not in authorities or rule.approval_ref not in decisions:
-            raise RuleRegistryError("Rule authority and approval must be present in verified reference sets.")
+        if not isinstance(governance_resolver, HSIANGovernanceResolver):
+            raise RuleRegistryError("a configured HSIANGovernanceResolver is required.")
         at = _timestamp(recorded_at)
         actor = self._actor(actor_ref, "actor_ref")
+        resolution = governance_resolver.resolve_rule(
+            rule,
+            authority_mandates,
+            approval_decisions,
+            revocations=revocations,
+            now=recorded_at,
+        )
+        if not resolution.authorised:
+            raise RuleRegistryError("Governance approval was not verified: " + resolution.reason)
         payload = _rule_payload(rule)
         overlaps: set[str] = set()
         self._db.execute("BEGIN IMMEDIATE")
@@ -154,8 +159,11 @@ class SQLiteResponseRuleRegistry:
                 "(rule_id, payload_json, status, created_at, updated_at) VALUES (?, ?, 'active', ?, ?)",
                 (rule.rule_id, payload, at, at),
             )
-            self._event(rule.rule_id, "registered", at, actor, rule.approval_ref,
-                        "active rule registered; overlapping triggers: " + ",".join(sorted(overlaps)))
+            detail = (
+                "verified collective approvers=" + ",".join(resolution.approver_ids)
+                + "; overlapping triggers: " + ",".join(sorted(overlaps))
+            )
+            self._event(rule.rule_id, "registered", at, actor, resolution.approval_ref, detail)
             self._db.commit()
         except Exception:
             self._db.rollback()
@@ -163,23 +171,32 @@ class SQLiteResponseRuleRegistry:
         return tuple(sorted(overlaps))
 
     def revoke(
-        self, rule_id: str, *, recorded_at: datetime, actor_ref: str, decision_ref: str,
+        self, rule_id: str, *, recorded_at: datetime, actor_ref: str,
+        governance_resolver: HSIANGovernanceResolver,
+        revocation: GovernanceRevocation,
     ) -> None:
         at = _timestamp(recorded_at)
         actor = self._actor(actor_ref, "actor_ref")
-        decision = self._actor(decision_ref, "decision_ref")
+        if not isinstance(governance_resolver, HSIANGovernanceResolver):
+            raise RuleRegistryError("a configured HSIANGovernanceResolver is required.")
+        if not governance_resolver.verify_revocation(revocation, now=recorded_at):
+            raise RuleRegistryError("governance revocation was not verified.")
         self._db.execute("BEGIN IMMEDIATE")
         try:
             row = self._db.execute(
-                "SELECT status FROM response_rules WHERE rule_id = ?", (rule_id,)
+                "SELECT status, payload_json FROM response_rules WHERE rule_id = ?", (rule_id,)
             ).fetchone()
             if row is None or row["status"] != "active":
                 raise RuleRegistryError("Only an active rule can be revoked.")
+            stored_rule = _rule_from_payload(row["payload_json"])
+            if revocation.target_ref not in {rule_id, stored_rule.approval_ref}:
+                raise RuleRegistryError("signed revocation does not target this rule or its approval.")
             self._db.execute(
                 "UPDATE response_rules SET status='revoked', updated_at=? WHERE rule_id=?",
                 (at, rule_id),
             )
-            self._event(rule_id, "revoked", at, actor, decision)
+            self._event(rule_id, "revoked", at, actor, revocation.reason_ref,
+                        "signed root revocation target=" + revocation.target_ref)
             self._db.commit()
         except Exception:
             self._db.rollback()
@@ -187,17 +204,22 @@ class SQLiteResponseRuleRegistry:
 
     def supersede(
         self, old_rule_id: str, new_rule_id: str, *,
-        recorded_at: datetime, actor_ref: str, decision_ref: str,
+        recorded_at: datetime, actor_ref: str,
+        governance_resolver: HSIANGovernanceResolver,
+        revocation: GovernanceRevocation,
     ) -> None:
         if old_rule_id == new_rule_id:
             raise RuleRegistryError("A rule cannot supersede itself.")
         at = _timestamp(recorded_at)
         actor = self._actor(actor_ref, "actor_ref")
-        decision = self._actor(decision_ref, "decision_ref")
+        if not isinstance(governance_resolver, HSIANGovernanceResolver):
+            raise RuleRegistryError("a configured HSIANGovernanceResolver is required.")
+        if not governance_resolver.verify_revocation(revocation, now=recorded_at):
+            raise RuleRegistryError("governance revocation was not verified.")
         self._db.execute("BEGIN IMMEDIATE")
         try:
             old = self._db.execute(
-                "SELECT status FROM response_rules WHERE rule_id=?", (old_rule_id,)
+                "SELECT status, payload_json FROM response_rules WHERE rule_id=?", (old_rule_id,)
             ).fetchone()
             new = self._db.execute(
                 "SELECT status FROM response_rules WHERE rule_id=?", (new_rule_id,)
@@ -206,12 +228,15 @@ class SQLiteResponseRuleRegistry:
                 raise RuleRegistryError("Only an active existing rule can be superseded.")
             if new is None or new["status"] != "active":
                 raise RuleRegistryError("The replacement rule must already be active.")
+            stored_old = _rule_from_payload(old["payload_json"])
+            if revocation.target_ref not in {old_rule_id, stored_old.approval_ref}:
+                raise RuleRegistryError("signed revocation does not target the rule being superseded.")
             self._db.execute(
                 "UPDATE response_rules SET status='superseded', updated_at=?, superseded_by=? WHERE rule_id=?",
                 (at, new_rule_id, old_rule_id),
             )
-            self._event(old_rule_id, "superseded", at, actor, decision,
-                        "superseded_by=" + new_rule_id)
+            self._event(old_rule_id, "superseded", at, actor, revocation.reason_ref,
+                        "signed root revocation target=" + revocation.target_ref + "; superseded_by=" + new_rule_id)
             self._db.commit()
         except Exception:
             self._db.rollback()
