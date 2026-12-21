@@ -35,6 +35,7 @@ RELATIONS = frozenset(
 )
 
 _TAG_RE = re.compile(r"^[\w][\w.:/@+-]{0,127}$", re.UNICODE)
+MAX_PAYLOAD_BYTES = 16_384
 
 
 def _text(value: Any, field: str, *, optional: bool = False) -> str | None:
@@ -97,9 +98,11 @@ def _json_object(value: Any, field: str) -> dict[str, Any]:
         raise ValueError(f"{field} must be an object.")
     try:
         encoded = json.dumps(value, ensure_ascii=False, allow_nan=False, sort_keys=True)
+        if len(encoded.encode("utf-8")) > MAX_PAYLOAD_BYTES:
+            raise ValueError(f"{field} exceeds the {MAX_PAYLOAD_BYTES}-byte compact-record limit.")
         decoded = json.loads(encoded)
     except (TypeError, ValueError, RecursionError) as exc:
-        raise ValueError(f"{field} must contain only finite JSON values.") from exc
+        raise ValueError(f"{field} must contain only finite JSON values within the compact-record limit.") from exc
     if not isinstance(decoded, dict):
         raise ValueError(f"{field} must be an object.")
     return decoded
