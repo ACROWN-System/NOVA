@@ -243,7 +243,9 @@ class UrllibSlackTransport:
         max_response_bytes: int = MAX_RESPONSE_BYTES,
     ) -> "UrllibSlackTransport":
         """Explicit opt-in environment lookup. No token is read by the constructor."""
-        name = _identifier(env_var, "env_var", limit=80)
+        if not isinstance(env_var, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,79}", env_var):
+            raise ValueError("env_var must be a valid environment variable name.")
+        name = env_var
         token = os.environ.get(name)
         if not token:
             raise RuntimeError(f"Required Slack token environment variable {name!r} is not set.")

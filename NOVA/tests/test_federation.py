@@ -164,6 +164,7 @@ class FederationPolicyTests(unittest.TestCase):
             scopes=("collective:knowledge:read",),
             parent_grant_id=root.grant_id,
             issuer_principal_id="principal:councilor-delegate",
+            delegable_scopes=("collective:knowledge:read",),
             max_delegation_depth=1,
         )
         councilor_delegate = EntityRepresentation(

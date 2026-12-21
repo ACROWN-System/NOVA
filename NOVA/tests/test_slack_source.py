@@ -1,327 +1,297 @@
+import json
 import unittest
 from datetime import datetime, timezone
+from urllib.parse import parse_qs
 
 from NOVA.knowledge_intelligence import (
-    EntityAccessGrant,
-    EntityRelationship,
-    EntityRepresentation,
-    build_federated_access_context,
+    AccessContext,
+    SlackAPIError,
+    SlackConversationRef,
+    SlackPage,
+    SlackSourceAdapter,
+    SlackThreadRef,
+    SQLiteKnowledgeStore,
+    ingest_from_adapter,
 )
 
 
-class FederationPolicyTests(unittest.TestCase):
-    def setUp(self):
-        self.relation = EntityRelationship(
-            relationship_id="rel:emperor-to-councilor",
-            source_entity_id="entity:emperor-hsian",
-            target_entity_id="entity:councilor-hsian",
-            relationship_type="council_membership",
+NOW = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+
+
+class FakeSlackTransport:
+    def __init__(self, responses=None):
+        self.responses = list(responses or [])
+        self.requests = []
+
+    def post(self, method, params):
+        self.requests.append((method, dict(params)))
+        if not self.responses:
+            return SlackPage({"ok": True, "messages": []}, {})
+        result = self.responses.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+
+def slack_message(ts="1797850000.000001", text="A useful project decision.", **extra):
+    return {
+        "type": "message",
+        "ts": ts,
+        "user": "U123ABC",
+        "text": text,
+        **extra,
+    }
+
+
+class SlackSourceAdapterTests(unittest.TestCase):
+    def make_adapter(self, responses=None, **kwargs):
+        return SlackSourceAdapter(
+            [SlackConversationRef("C123ABC456", "public_channel")],
+            oldest="2026-12-20T00:00:00Z",
+            transport=FakeSlackTransport(responses),
+            granted_provider_scopes=("channels:history",),
+            now_factory=lambda: NOW,
+            **kwargs,
         )
-        self.representations = [
-            EntityRepresentation(
-                principal_id="principal:operator",
-                entity_id="entity:emperor-hsian",
-                role_id="role:human-representative",
-                granted_scopes=("entity:emperor-hsian:private:read",),
-            ),
-            EntityRepresentation(
-                principal_id="principal:operator",
-                entity_id="entity:councilor-hsian",
-                role_id="role:councilor",
-                granted_scopes=("entity:councilor-hsian:private:read",),
+
+    def test_reads_only_explicit_conversation_with_bounded_time_window(self):
+        transport = FakeSlackTransport([
+            SlackPage({"ok": True, "messages": [slack_message()]}, {})
+        ])
+        adapter = SlackSourceAdapter(
+            [SlackConversationRef("C123ABC456", "public_channel")],
+            oldest="2026-12-20T00:00:00Z",
+            latest="2026-12-21T00:00:00Z",
+            transport=transport,
+            granted_provider_scopes=("channels:history",),
+            max_requests_per_run=1,
+            now_factory=lambda: NOW,
+        )
+        records = list(adapter.iter_records())
+        self.assertEqual(len(records), 1)
+        method, params = transport.requests[0]
+        self.assertEqual(method, "conversations.history")
+        self.assertEqual(params["channel"], "C123ABC456")
+        self.assertEqual(params["oldest"], "1797724800.000000")
+        self.assertEqual(params["latest"], "1797811200.000000")
+        self.assertEqual(params["limit"], "15")
+        self.assertEqual(records[0].required_scopes, ("owner:private",))
+        self.assertEqual(records[0].source_platform, "slack")
+
+    def test_default_adapter_does_not_discover_or_scan_workspace(self):
+        with self.assertRaisesRegex(ValueError, "exact conversation or thread"):
+            SlackSourceAdapter(
+                [],
+                oldest="2026-12-20T00:00:00Z",
+                transport=FakeSlackTransport(),
+                granted_provider_scopes=("channels:history",),
+            )
+
+    def test_requires_exact_provider_scope_for_each_channel_type(self):
+        with self.assertRaisesRegex(PermissionError, "groups:history"):
+            SlackSourceAdapter(
+                [SlackConversationRef("G123ABC456", "private_channel")],
+                oldest="2026-12-20T00:00:00Z",
+                transport=FakeSlackTransport(),
+                granted_provider_scopes=("channels:history",),
+            )
+
+    def test_rejects_mismatched_channel_id_type_and_duplicate_refs(self):
+        with self.assertRaises(ValueError):
+            SlackConversationRef("C123ABC456", "private_channel")
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            SlackSourceAdapter(
+                [
+                    SlackConversationRef("C123ABC456", "public_channel"),
+                    SlackConversationRef("C123ABC456", "public_channel"),
+                ],
+                oldest="2026-12-20T00:00:00Z",
+                transport=FakeSlackTransport(),
+                granted_provider_scopes=("channels:history",),
+            )
+
+    def test_message_content_is_bounded_hashed_and_private_by_default(self):
+        body = "🙂" * 3000
+        adapter = self.make_adapter([
+            SlackPage({"ok": True, "messages": [slack_message(text=body)]}, {})
+        ])
+        record = next(adapter.iter_records())
+        self.assertTrue(record.payload["text_truncated"])
+        self.assertLessEqual(len(record.payload["text_excerpt"].encode("utf-8")), 1200)
+        self.assertEqual(record.payload["text_byte_count"], len(body.encode("utf-8")))
+        self.assertEqual(len(record.payload["text_sha256"]), 64)
+        self.assertEqual(record.required_scopes, ("owner:private",))
+        self.assertEqual(record.actor_ref, "slack:user:U123ABC")
+
+    def test_edits_create_a_new_revision_and_preserve_the_previous_record(self):
+        first = slack_message(text="Original")
+        second = slack_message(text="Edited", edited={"user": "U123ABC", "ts": "1797850100.000000"})
+        store = SQLiteKnowledgeStore()
+        self.addCleanup(store.close)
+
+        first_adapter = self.make_adapter([SlackPage({"ok": True, "messages": [first]}, {})])
+        first_result = ingest_from_adapter(first_adapter, store)
+        self.assertEqual(first_result.inserted, 1)
+
+        second_adapter = self.make_adapter([SlackPage({"ok": True, "messages": [second]}, {})])
+        second_result = ingest_from_adapter(second_adapter, store)
+        self.assertEqual(second_result.inserted, 1)
+        self.assertEqual(second_result.relations_inserted, 1)
+
+        access = AccessContext(frozenset({"owner:private"}))
+        latest = store.find_latest_source_record("slack", "message:C123ABC456:1797850000.000001", access)
+        self.assertIsNotNone(latest)
+        self.assertIn("Edited", latest.payload["text_excerpt"])
+
+    def test_thread_replies_link_to_parent(self):
+        responses = [
+            SlackPage({"ok": True, "messages": [slack_message()]}, {}),
+            SlackPage(
+                {
+                    "ok": True,
+                    "messages": [
+                        slack_message(),
+                        slack_message(ts="1797850001.000001", text="A reply.", thread_ts="1797850000.000001"),
+                    ],
+                },
+                {},
             ),
         ]
+        transport = FakeSlackTransport(responses)
+        adapter = SlackSourceAdapter(
+            [SlackConversationRef("C123ABC456", "public_channel")],
+            oldest="2026-12-20T00:00:00Z",
+            threads=[SlackThreadRef("C123ABC456", "1797850000.000001")],
+            transport=transport,
+            granted_provider_scopes=("channels:history",),
+            max_requests_per_run=2,
+            now_factory=lambda: NOW,
+        )
+        store = SQLiteKnowledgeStore()
+        self.addCleanup(store.close)
+        result = ingest_from_adapter(adapter, store)
+        self.assertEqual(result.relations_inserted, 1)
+        access = AccessContext(frozenset({"owner:private"}))
+        hits = store.search("useful project decision", access, relation_depth=1, limit=5)
+        self.assertIn("message:C123ABC456:1797850001.000001", {hit.record.source_id for hit in hits})
 
-    def test_selected_representation_does_not_merge_other_entity_scopes(self):
-        context = build_federated_access_context(
-            "principal:operator", "entity:emperor-hsian",
-            self.representations, [self.relation], [],
-        )
-        self.assertEqual(
-            context.granted_scopes,
-            frozenset({"entity:emperor-hsian:private:read"}),
-        )
-        self.assertNotIn("entity:councilor-hsian:private:read", context.granted_scopes)
+    def test_request_budget_and_checkpoint_resume_are_bounded(self):
+        responses = [
+            SlackPage(
+                {"ok": True, "messages": [slack_message()], "response_metadata": {"next_cursor": "cursor-2"}},
+                {},
+            ),
+            SlackPage({"ok": True, "messages": [slack_message(ts="1797850002.000001")]}, {}),
+        ]
+        transport = FakeSlackTransport(responses)
+        adapter = self.make_adapter()
+        adapter.transport = transport
+        first = list(adapter.iter_records())
+        self.assertEqual(len(first), 1)
+        self.assertFalse(adapter.complete_scan)
+        saved = adapter.checkpoint_after
+        checkpoint = json.loads(saved)
+        self.assertIn("history:C123ABC456", checkpoint["cursors"])
 
-    def test_relationship_alone_does_not_grant_access(self):
-        context = build_federated_access_context(
-            "principal:operator", "entity:councilor-hsian",
-            self.representations, [self.relation], [],
+        second = SlackSourceAdapter(
+            [SlackConversationRef("C123ABC456", "public_channel")],
+            oldest="2026-12-20T00:00:00Z",
+            transport=transport,
+            granted_provider_scopes=("channels:history",),
+            max_requests_per_run=1,
+            now_factory=lambda: NOW,
         )
-        self.assertNotIn("collective:knowledge:read", context.granted_scopes)
+        records = list(second.iter_records(saved))
+        self.assertTrue(second.complete_scan)
+        self.assertEqual(transport.requests[-1][1]["cursor"], "cursor-2")
+        self.assertEqual(len(records), 1)
 
-    def test_explicit_relationship_grant_enables_collective_assimilation_scope(self):
-        grant = EntityAccessGrant(
-            grant_id="grant:collective-read",
-            relationship_id=self.relation.relationship_id,
-            grantor_entity_id="entity:emperor-hsian",
-            grantee_entity_id="entity:councilor-hsian",
-            scopes=("collective:knowledge:read", "project:shared:read"),
-        )
-        context = build_federated_access_context(
-            "principal:operator", "entity:councilor-hsian",
-            self.representations, [self.relation], [grant],
-        )
-        self.assertIn("collective:knowledge:read", context.granted_scopes)
-        self.assertIn("project:shared:read", context.granted_scopes)
+    def test_invalid_cursor_restarts_same_bounded_window_once(self):
+        transport = FakeSlackTransport([
+            SlackAPIError("invalid_cursor"),
+            SlackPage({"ok": True, "messages": []}, {}),
+        ])
+        adapter = self.make_adapter(max_requests_per_run=2)
+        list(adapter.iter_records(
+            json.dumps({
+                "schema_version": 1,
+                "resource_fingerprint": adapter._resource_fingerprint,
+                "completed": [],
+                "cursors": {"history:C123ABC456": "stale-cursor"},
+            })
+        ))
+        self.assertEqual(transport.requests[1][1].get("cursor"), None)
 
-    def test_grant_cannot_be_reversed_or_reassigned_to_another_entity(self):
-        reversed_grant = EntityAccessGrant(
-            grant_id="grant:wrong-direction",
-            relationship_id=self.relation.relationship_id,
-            grantor_entity_id="entity:councilor-hsian",
-            grantee_entity_id="entity:emperor-hsian",
-            scopes=("collective:knowledge:read",),
+    def test_rate_limit_is_not_retried_or_checkpointed(self):
+        adapter = self.make_adapter([
+            SlackAPIError("ratelimited", status=429, retry_after="60")
+        ], max_requests_per_run=5)
+        with self.assertRaises(SlackAPIError) as caught:
+            list(adapter.iter_records())
+        self.assertEqual(caught.exception.retry_after, "60")
+        self.assertEqual(adapter.checkpoint_after, None)
+        self.assertEqual(len(adapter.transport.requests), 1)
+
+    def test_checkpoint_rejects_changed_allowlist_duplicate_keys_and_oversize(self):
+        adapter = self.make_adapter()
+        duplicate = (
+            '{"schema_version":1,"schema_version":1,'
+            f'"resource_fingerprint":"{adapter._resource_fingerprint}",'
+            '"completed":[],"cursors":{}}'
         )
-        with self.assertRaisesRegex(ValueError, "direction"):
-            build_federated_access_context(
-                "principal:operator", "entity:emperor-hsian",
-                self.representations, [self.relation], [reversed_grant],
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            list(adapter.iter_records(duplicate))
+        changed = json.dumps({
+            "schema_version": 1,
+            "resource_fingerprint": "different",
+            "completed": [],
+            "cursors": {},
+        })
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            list(adapter.iter_records(changed))
+        with self.assertRaisesRegex(ValueError, "size limit"):
+            adapter._parse_checkpoint(" " * (33 * 1024))
+
+
+    def test_private_dm_and_group_thread_use_their_matching_provider_scope(self):
+        with self.assertRaisesRegex(PermissionError, "im:history"):
+            SlackSourceAdapter(
+                [],
+                oldest="2026-12-20T00:00:00Z",
+                threads=[SlackThreadRef("D123ABC456", "1797850000.000001", "im")],
+                transport=FakeSlackTransport(),
+                granted_provider_scopes=("channels:history",),
             )
+        adapter = SlackSourceAdapter(
+            [],
+            oldest="2026-12-20T00:00:00Z",
+            threads=[SlackThreadRef("D123ABC456", "1797850000.000001", "im")],
+            transport=FakeSlackTransport(),
+            granted_provider_scopes=("im:history",),
+        )
+        self.assertEqual(adapter.threads[0].provider_scope, "im:history")
 
-    def test_expired_and_not_yet_valid_grants_are_not_applied(self):
-        expired = EntityAccessGrant(
-            grant_id="grant:expired",
-            relationship_id=self.relation.relationship_id,
-            grantor_entity_id=self.relation.source_entity_id,
-            grantee_entity_id=self.relation.target_entity_id,
-            scopes=("collective:knowledge:read",),
-            expires_at="2026-12-20T00:00:00Z",
-        )
-        future = EntityAccessGrant(
-            grant_id="grant:future",
-            relationship_id=self.relation.relationship_id,
-            grantor_entity_id=self.relation.source_entity_id,
-            grantee_entity_id=self.relation.target_entity_id,
-            scopes=("collective:knowledge:write",),
-            valid_from="2026-12-22T00:00:00Z",
-        )
-        context = build_federated_access_context(
-            "principal:operator", "entity:councilor-hsian",
-            self.representations, [self.relation], [expired, future],
-            now=datetime(2026, 12, 21, tzinfo=timezone.utc),
-        )
-        self.assertNotIn("collective:knowledge:read", context.granted_scopes)
-        self.assertNotIn("collective:knowledge:write", context.granted_scopes)
+    def test_checkpoint_rejects_unhashable_completed_items(self):
+        adapter = self.make_adapter()
+        malformed = json.dumps({
+            "schema_version": 1,
+            "resource_fingerprint": adapter._resource_fingerprint,
+            "completed": [{}],
+            "cursors": {},
+        })
+        with self.assertRaisesRegex(ValueError, "completed stream"):
+            list(adapter.iter_records(malformed))
 
-    def test_inactive_relationship_disables_its_grants(self):
-        inactive = EntityRelationship(
-            self.relation.relationship_id, self.relation.source_entity_id,
-            self.relation.target_entity_id, self.relation.relationship_type, active=False,
-        )
-        grant = EntityAccessGrant(
-            "grant:inactive", self.relation.relationship_id,
-            self.relation.source_entity_id, self.relation.target_entity_id,
-            ("collective:knowledge:read",),
-        )
-        context = build_federated_access_context(
-            "principal:operator", "entity:councilor-hsian",
-            self.representations, [inactive], [grant],
-        )
-        self.assertNotIn("collective:knowledge:read", context.granted_scopes)
-
-    def test_no_transitive_grant_propagation(self):
-        second = EntityRelationship(
-            "rel:councilor-to-member", "entity:councilor-hsian",
-            "entity:member-hsian", "collaboration",
-        )
-        grant = EntityAccessGrant(
-            "grant:to-councilor", self.relation.relationship_id,
-            self.relation.source_entity_id, self.relation.target_entity_id,
-            ("collective:knowledge:read",),
-        )
-        member_rep = EntityRepresentation(
-            "principal:member", "entity:member-hsian", "role:member", (),
-        )
-        context = build_federated_access_context(
-            "principal:member", "entity:member-hsian",
-            [member_rep], [self.relation, second], [grant],
-        )
-        self.assertNotIn("collective:knowledge:read", context.granted_scopes)
-
-
-    def test_explicit_multi_hop_collective_delegation_is_bounded_and_narrows(self):
-        second_relation = EntityRelationship(
-            "rel:councilor-to-member",
-            "entity:councilor-hsian",
-            "entity:member-hsian",
-            "collective_participation",
-        )
-        root = EntityAccessGrant(
-            grant_id="grant:emperor-to-councilor",
-            relationship_id=self.relation.relationship_id,
-            grantor_entity_id="entity:emperor-hsian",
-            grantee_entity_id="entity:councilor-hsian",
-            scopes=("collective:knowledge:read", "collective:knowledge:contribute"),
-            delegable_scopes=("collective:knowledge:read",),
-            max_delegation_depth=2,
-        )
-        child = EntityAccessGrant(
-            grant_id="grant:councilor-to-member",
-            relationship_id=second_relation.relationship_id,
-            grantor_entity_id="entity:councilor-hsian",
-            grantee_entity_id="entity:member-hsian",
-            scopes=("collective:knowledge:read",),
-            parent_grant_id=root.grant_id,
-            issuer_principal_id="principal:councilor-delegate",
-            delegable_scopes=("collective:knowledge:read",),
-            max_delegation_depth=1,
-        )
-        councilor_delegate = EntityRepresentation(
-            principal_id="principal:councilor-delegate",
-            entity_id="entity:councilor-hsian",
-            role_id="role:knowledge-steward",
-            granted_scopes=("collective:knowledge:read",),
-            delegable_scopes=("collective:knowledge:read",),
-        )
-        member = EntityRepresentation(
-            principal_id="principal:member",
-            entity_id="entity:member-hsian",
-            role_id="role:member",
-            granted_scopes=("entity:member-hsian:private:read",),
-        )
-        context = build_federated_access_context(
-            "principal:member",
-            "entity:member-hsian",
-            [member, councilor_delegate],
-            [self.relation, second_relation],
-            [root, child],
-        )
-        self.assertIn("collective:knowledge:read", context.granted_scopes)
-        self.assertNotIn("collective:knowledge:contribute", context.granted_scopes)
-        self.assertNotIn("entity:emperor-hsian:private:read", context.granted_scopes)
-
-    def test_delegation_relationship_alone_does_not_create_a_derived_grant(self):
-        second = EntityRelationship(
-            "rel:councilor-to-member",
-            "entity:councilor-hsian",
-            "entity:member-hsian",
-            "collaboration",
-        )
-        member = EntityRepresentation(
-            "principal:member", "entity:member-hsian", "role:member", (),
-        )
-        context = build_federated_access_context(
-            "principal:member", "entity:member-hsian",
-            [member], [self.relation, second], [],
-        )
-        self.assertNotIn("collective:knowledge:read", context.granted_scopes)
-
-    def test_parent_revocation_disables_all_descendant_grants(self):
-        second = EntityRelationship(
-            "rel:councilor-to-member", "entity:councilor-hsian",
-            "entity:member-hsian", "collaboration",
-        )
-        revoked_root = EntityAccessGrant(
-            "grant:root-revoked", self.relation.relationship_id,
-            self.relation.source_entity_id, self.relation.target_entity_id,
-            ("collective:knowledge:read",),
-            active=False,
-            delegable_scopes=("collective:knowledge:read",),
-            max_delegation_depth=1,
-        )
-        child = EntityAccessGrant(
-            "grant:derived", second.relationship_id,
-            second.source_entity_id, second.target_entity_id,
-            ("collective:knowledge:read",),
-            parent_grant_id=revoked_root.grant_id,
-            issuer_principal_id="principal:councilor-delegate",
-        )
-        councilor_delegate = EntityRepresentation(
-            "principal:councilor-delegate", "entity:councilor-hsian",
-            "role:steward", ("collective:knowledge:read",),
-            delegable_scopes=("collective:knowledge:read",),
-        )
-        member = EntityRepresentation("principal:member", "entity:member-hsian", "role:member", ())
-        context = build_federated_access_context(
-            "principal:member", "entity:member-hsian",
-            [member, councilor_delegate], [self.relation, second],
-            [revoked_root, child],
-        )
-        self.assertNotIn("collective:knowledge:read", context.granted_scopes)
-
-    def test_loss_of_issuer_delegation_authority_disables_child_grant(self):
-        second = EntityRelationship(
-            "rel:councilor-to-member", "entity:councilor-hsian",
-            "entity:member-hsian", "collaboration",
-        )
-        root = EntityAccessGrant(
-            "grant:root", self.relation.relationship_id,
-            self.relation.source_entity_id, self.relation.target_entity_id,
-            ("collective:knowledge:read",),
-            delegable_scopes=("collective:knowledge:read",),
-            max_delegation_depth=1,
-        )
-        child = EntityAccessGrant(
-            "grant:child", second.relationship_id,
-            second.source_entity_id, second.target_entity_id,
-            ("collective:knowledge:read",),
-            parent_grant_id=root.grant_id,
-            issuer_principal_id="principal:councilor-delegate",
-        )
-        issuer_without_delegation = EntityRepresentation(
-            "principal:councilor-delegate", "entity:councilor-hsian",
-            "role:reader", ("collective:knowledge:read",),
-        )
-        member = EntityRepresentation("principal:member", "entity:member-hsian", "role:member", ())
-        context = build_federated_access_context(
-            "principal:member", "entity:member-hsian",
-            [member, issuer_without_delegation], [self.relation, second],
-            [root, child],
-        )
-        self.assertNotIn("collective:knowledge:read", context.granted_scopes)
-
-    def test_delegate_cannot_expand_scope_or_chain_depth(self):
-        second = EntityRelationship(
-            "rel:councilor-to-member", "entity:councilor-hsian",
-            "entity:member-hsian", "collaboration",
-        )
-        root = EntityAccessGrant(
-            "grant:root", self.relation.relationship_id,
-            self.relation.source_entity_id, self.relation.target_entity_id,
-            ("collective:knowledge:read",),
-            delegable_scopes=("collective:knowledge:read",),
-            max_delegation_depth=1,
-        )
-        with self.assertRaisesRegex(ValueError, "delegable scopes"):
-            EntityAccessGrant(
-                "grant:child-broad", second.relationship_id,
-                second.source_entity_id, second.target_entity_id,
-                ("collective:knowledge:read", "collective:knowledge:contribute"),
-                parent_grant_id=root.grant_id,
-                issuer_principal_id="principal:councilor-delegate",
-            )
-        with self.assertRaisesRegex(ValueError, "strictly decrease"):
-            EntityAccessGrant(
-                "grant:child-depth", second.relationship_id,
-                second.source_entity_id, second.target_entity_id,
-                ("collective:knowledge:read",),
-                parent_grant_id=root.grant_id,
-                issuer_principal_id="principal:councilor-delegate",
-                max_delegation_depth=1,
-                delegable_scopes=("collective:knowledge:read",),
-            )
-
-    def test_stale_authority_status_fails_closed_when_freshness_is_required(self):
-        fresh_root = EntityAccessGrant(
-            "grant:freshness", self.relation.relationship_id,
-            self.relation.source_entity_id, self.relation.target_entity_id,
-            ("collective:knowledge:read",),
-            status_observed_at="2026-12-21T11:59:00Z",
-        )
-        context = build_federated_access_context(
-            "principal:operator", "entity:councilor-hsian",
-            self.representations, [self.relation], [fresh_root],
-            now="2026-12-21T12:01:00Z",
-            max_status_age_seconds=30,
-        )
-        self.assertNotIn("collective:knowledge:read", context.granted_scopes)
-
-    def test_representation_is_required_even_when_entity_is_related(self):
-        with self.assertRaises(PermissionError):
-            build_federated_access_context(
-                "principal:outsider", "entity:councilor-hsian",
-                self.representations, [self.relation], [],
+    def test_invalid_window_and_empty_provider_scope_rejected(self):
+        for oldest in ("", "2026-12-20T00:00:00", "0"):
+            with self.subTest(oldest=oldest), self.assertRaises(ValueError):
+                self.make_adapter(oldest=oldest)
+        with self.assertRaises(ValueError):
+            SlackSourceAdapter(
+                [SlackConversationRef("C123ABC456", "public_channel")],
+                oldest="2026-12-20T00:00:00Z",
+                transport=FakeSlackTransport(),
+                granted_provider_scopes=(),
             )
 
 
