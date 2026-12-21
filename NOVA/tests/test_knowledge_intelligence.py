@@ -208,13 +208,13 @@ class KnowledgeIntelligenceTests(unittest.TestCase):
             **make_record("source-old").to_dict(),
             "source_id": "issue:77",
             "source_revision": "rev-old",
-            "observed_at": "2026-12-20T10:00:00Z",
+            "observed_at": "2026-12-21T10:00:00+05:30",
         })
         new = KnowledgeRecord.from_dict({
             **make_record("source-new").to_dict(),
             "source_id": "issue:77",
             "source_revision": "rev-new",
-            "observed_at": "2026-12-21T10:00:00Z",
+            "observed_at": "2026-12-21T05:00:00Z",
         })
         self.store.put_record(old)
         self.store.put_record(new)
@@ -381,6 +381,11 @@ class KnowledgeIntelligenceTests(unittest.TestCase):
         self.assertEqual(record.actor_ref, "actor-1")
         self.assertEqual(record.ingested_at, "2026-12-21T04:30:00+00:00")
         self.assertEqual(record.observed_at, "2026-12-21T04:30:00+00:00")
+
+        offset_data = make_record("utc-offset-normalization").to_dict()
+        offset_data["observed_at"] = "2026-12-21T10:00:00+05:30"
+        offset_record = KnowledgeRecord.from_dict(offset_data)
+        self.assertEqual(offset_record.observed_at, "2026-12-21T04:30:00+00:00")
 
     def test_record_metadata_and_reference_collections_have_size_limits(self):
         base = make_record("metadata-boundaries")
