@@ -143,9 +143,9 @@ github_source.py currently reads three repository-level streams:
 
 The connector is read-only. It does not create issues, post comments, review, merge, push, create webhooks, or schedule itself. It does not yet ingest pull-request review-submission decisions, commit history, changed file content, releases, workflow artifacts, GitHub Discussions, or organization-wide activity.
 
-The implementation uses GitHub's official Link pagination headers and three separate incremental high-water marks. Each REST response is bounded to 8 MiB by default, and pages are requested serially. A local command-line runner persists SQLite records and atomically saves the checkpoint only after a complete scan. It reads pages serially, limits each stream to 20 pages by default, stores the greatest observed updated_at watermark, and applies a five-minute overlap only when constructing the next since request. This allows the checkpoint to advance while safely re-reading a small idempotent window. It does not advance the checkpoint if any stream hits the page cap. Rate-limit and permission errors are surfaced without automatic retry; callers must respect Retry-After and X-RateLimit-Reset. This avoids a tight retry loop or unexpected load.
+The implementation uses GitHub's official Link pagination headers and three separate incremental high-water marks. It supports the endpoint-defined page, after/before, and since cursor forms, preserving all non-cursor filters. Numeric repository paths in GitHub Link URLs are never followed as returned; the adapter validates their canonical shape and reconstructs the request against the configured owner/repository endpoint. Each REST response is bounded to 8 MiB by default, and pages are requested serially. A local command-line runner persists SQLite records and atomically saves the checkpoint only after a complete scan. It reads pages serially, limits each stream to 20 pages by default, stores the greatest observed updated_at watermark, and applies a five-minute overlap only when constructing the next since request. This allows the checkpoint to advance while safely re-reading a small idempotent window. It does not advance the checkpoint if any stream hits the page cap. Rate-limit and permission errors are surfaced without automatic retry; callers must respect Retry-After and X-RateLimit-Reset. This avoids a tight retry loop or unexpected load.
 
-Issue and pull-request discussion comments are linked to the latest ingested parent revision using discussed_in. The inverse navigation edge has_contribution permits retrieval from a parent issue or pull request to its contributions without pretending that the relation is symmetric.
+Issue and pull-request discussion comments are linked to the latest ingested parent revision using discussed_in. The inverse navigation edge has_contribution permits retrieval from a parent issue or pull request to its contributions without pretending that the relation is symmetric. Edited issue, pull-request, and comment records are linked to the previous accessible revision using supersedes; the historical record is preserved rather than overwritten, and searches can navigate backwards as superseded_by.
 
 A caller may supply a fine-grained token through UrllibGitHubTransport(token=...) or explicitly opt into environment lookup with from_environment(). No token is stored in source files or logs. Public repositories may be read without authentication. For private repositories, the token must be scoped to that repository with Issues: read and Pull requests: read permissions as required by the selected endpoints.
 
@@ -221,16 +221,18 @@ AstroCrown-Web's development/nova-context-memory-optimization/ remains the compl
 
 | Capability | Status |
 | --- | --- |
-| Compact knowledge records and NKR1 codec | Implemented in initial candidate |
+| Compact knowledge records and NKR1 codec | Implemented in initial candidate; payloads deep-frozen after construction |
 | Local record, relation, and vector store | Implemented; local/small-scale boundary |
 | Lexical retrieval and hybrid ranking | Implemented |
 | Semantic vector query path | Implemented for caller-supplied vectors |
 | Cross-domain graph retrieval | Implemented for explicit relations |
 | Source-neutral ingestion interface | Implemented |
-| Read-only GitHub issue/PR and comment adapter | Implemented; mocked CI qualified, live run pending |
+| Read-only GitHub issue/PR and comment adapter | Implemented; mocked tests qualified, live public-source smoke test being qualified in PR CI |
 | Local GitHub ingestion command and atomic checkpoints | Implemented; local execution not yet performed |
 | Manual public GitHub live-qualification workflow | Prepared; manual dispatch available after merge, not yet run |
+| Branch-specific live public-source CI smoke test | Added; awaiting first clean run with read-only Actions token |
 | GitHub comment-to-parent knowledge relationships | Implemented for existing parent records |
+| GitHub source revision / supersession links | Implemented; historical records retained |
 | Source deletion/retention reconciliation | Not implemented |
 | Slack/Discord/email/other platform connectors | Not implemented |
 | Automatic claim extraction / reasoning | Not implemented |
