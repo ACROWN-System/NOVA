@@ -93,7 +93,7 @@ def governance_bundle(rule, revocations=()):
         TrustedGovernanceKey("approver-a-key", "principal:a", "approver", b"A" * 32),
         TrustedGovernanceKey("approver-b-key", "principal:b", "approver", b"B" * 32),
     )
-    resolver = HSIANGovernanceResolver(keys, verifier)
+    resolver = HSIANGovernanceResolver(keys, verifier, minimum_root_signatures=2)
     mandate = AuthorityMandate(
         authority_ref=rule.authority_ref,
         entity_ref="entity:hsian:collective",
