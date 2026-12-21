@@ -272,6 +272,61 @@ class KnowledgeIntelligenceTests(unittest.TestCase):
         self.assertTrue(self.store.put_record(first))
         self.assertFalse(self.store.put_record(second))
 
+    def test_record_metadata_is_trimmed_and_timestamps_are_canonical(self):
+        data = make_record("metadata-normalization").to_dict()
+        data["record_id"] = "  normalized-record  "
+        data["source_platform"] = "  github  "
+        data["source_revision"] = "  revision-1  "
+        data["actor_ref"] = "  actor-1  "
+        data["ingested_at"] = "2026-12-21T04:30:00Z"
+        data["observed_at"] = "2026-12-21T04:30:00+00:00"
+
+        record = KnowledgeRecord.from_dict(data)
+
+        self.assertEqual(record.record_id, "normalized-record")
+        self.assertEqual(record.source_platform, "github")
+        self.assertEqual(record.source_revision, "revision-1")
+        self.assertEqual(record.actor_ref, "actor-1")
+        self.assertEqual(record.ingested_at, "2026-12-21T04:30:00+00:00")
+        self.assertEqual(record.observed_at, "2026-12-21T04:30:00+00:00")
+
+    def test_record_metadata_and_reference_collections_have_size_limits(self):
+        base = make_record("metadata-boundaries")
+        cases = []
+
+        data = base.to_dict()
+        data["record_id"] = "r" * 513
+        cases.append(data)
+
+        data = base.to_dict()
+        data["source_uri"] = "https://example.invalid/" + ("x" * 4100)
+        cases.append(data)
+
+        data = base.to_dict()
+        data["source_revision"] = "v" * 1025
+        cases.append(data)
+
+        data = base.to_dict()
+        data["domains"] = [f"domain-{index}" for index in range(65)]
+        cases.append(data)
+
+        data = base.to_dict()
+        data["evidence_refs"] = [f"evidence:{index}" for index in range(129)]
+        cases.append(data)
+
+        data = base.to_dict()
+        data["evidence_refs"] = ["evidence:" + ("x" * 4100)]
+        cases.append(data)
+
+        for candidate in cases:
+            with self.subTest(field=next(
+                (key for key in ("record_id", "source_uri", "source_revision", "domains", "evidence_refs")
+                 if candidate.get(key) != base.to_dict().get(key)),
+                "unknown",
+            )):
+                with self.assertRaises(ValueError):
+                    KnowledgeRecord.from_dict(candidate)
+
     def test_record_payload_is_deeply_immutable(self):
         source_payload = {
             "mechanism": "stable",
