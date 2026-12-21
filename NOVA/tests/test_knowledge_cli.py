@@ -1,0 +1,69 @@
+import contextlib
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from NOVA.knowledge_intelligence.cli import main
+from NOVA.knowledge_intelligence.records import KnowledgeRecord
+from NOVA.knowledge_intelligence.store import SQLiteKnowledgeStore
+
+
+class KnowledgeConsoleTests(unittest.TestCase):
+    def test_init_and_status_create_local_store_with_metadata_only_status(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / ".nova" / "knowledge.sqlite3"
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["init", "--database", str(database)]), 0)
+                self.assertEqual(main(["status", "--database", str(database)]), 0)
+            values = [json.loads(line) for line in output.getvalue().splitlines()]
+            self.assertTrue(database.exists())
+            self.assertEqual(values[0]["status"], "initialized")
+            self.assertEqual(values[1]["status"], "ready")
+            self.assertEqual(values[1]["records"], 0)
+            self.assertFalse(values[1]["encryption_at_rest"])
+
+    def test_status_reports_missing_store_without_creating_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "missing.sqlite3"
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["status", "--database", str(database)]), 0)
+            self.assertFalse(database.exists())
+            self.assertEqual(json.loads(output.getvalue())["status"], "not_initialized")
+
+    def test_search_defaults_to_owner_private_scope(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "knowledge.sqlite3"
+            with SQLiteKnowledgeStore(str(database)) as store:
+                private = KnowledgeRecord(
+                    record_id="private-one", kind="conversation", status="observed",
+                    source_platform="test", source_id="private-one",
+                    source_uri="https://example.invalid/private-one",
+                    ingested_at="2026-12-20T00:00:00Z",
+                    payload={"text_excerpt":"private operational signal"},
+                )
+                other = KnowledgeRecord(
+                    record_id="other-one", kind="conversation", status="observed",
+                    source_platform="test", source_id="other-one",
+                    source_uri="https://example.invalid/other-one",
+                    ingested_at="2026-12-20T00:00:00Z",
+                    required_scopes=("project:other",),
+                    payload={"text_excerpt":"private operational signal"},
+                )
+                store.put_record(private)
+                store.put_record(other)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main([
+                    "search", "operational signal", "--database", str(database),
+                ]), 0)
+            result = json.loads(output.getvalue())
+            ids = [item["record"]["record_id"] for item in result["results"]]
+            self.assertEqual(ids, ["private-one"])
+
+
+if __name__ == "__main__":
+    unittest.main()
