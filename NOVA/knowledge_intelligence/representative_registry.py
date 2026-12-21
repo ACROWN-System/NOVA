@@ -11,7 +11,8 @@ import json
 import sqlite3
 from typing import Iterable
 
-from .governance import GovernanceRevocation, HSIANGovernanceResolver\nfrom .representative import ResponseRule, _aware
+from .governance import GovernanceRevocation, HSIANGovernanceResolver
+from .representative import ResponseRule, _aware
 
 
 class RuleRegistryError(ValueError):
