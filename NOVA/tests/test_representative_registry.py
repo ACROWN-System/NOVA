@@ -202,7 +202,10 @@ class RepresentativeRegistryTests(unittest.TestCase):
     def test_forged_revocation_cannot_change_registry_state(self):
         _, resolver, _, _ = self.register()
         revocation = signed_revocation("rule-one", "decision:revoke:forged")
-        invalid = replace(revocation, signature=b"X" * 64)
+        invalid = replace(revocation, signatures=(
+            ApprovalSignature("principal:root", "root-key", b"X" * 64),
+            revocation.signatures[1],
+        ))
         with self.assertRaises(PermissionError):
             self.registry.revoke(
                 "rule-one", recorded_at=NOW, actor_ref="process:governance-registry",
