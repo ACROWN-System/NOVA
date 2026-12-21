@@ -236,11 +236,42 @@ class GitHubSourceAdapterTests(unittest.TestCase):
             path = urlparse(url).path
             query = parse_qs(urlparse(url).query)
             if path.endswith("/issues") and not path.endswith("/comments"):
-                self.assertEqual(query["since"], ["2026-12-20T10:00:00Z"])
+                self.assertEqual(query["since"], ["2026-12-20T09:55:00Z"])
             elif path.endswith("/issues/comments"):
-                self.assertEqual(query["since"], ["2026-12-20T11:00:00Z"])
+                self.assertEqual(query["since"], ["2026-12-20T10:55:00Z"])
             elif path.endswith("/pulls/comments"):
-                self.assertEqual(query["since"], ["2026-12-20T12:00:00Z"])
+                self.assertEqual(query["since"], ["2026-12-20T11:55:00Z"])
+
+    def test_checkpoint_stores_high_watermark_and_applies_overlap_to_next_request(self):
+        checkpoint = json.dumps(
+            {
+                "schema_version": 1,
+                "repository": "ACROWN-System/NOVA",
+                "streams": {
+                    "issues": "2026-12-21T11:40:00Z",
+                    "issue_comments": "2026-12-21T11:00:00Z",
+                    "review_comments": "2026-12-21T10:00:00Z",
+                },
+            }
+        )
+        routes = {
+            ("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage(
+                [issue(1, updated="2026-12-21T11:50:00Z")], {}
+            )
+        }
+        transport = FakeTransport(routes)
+        adapter = self.make_adapter()
+        adapter.transport = transport
+
+        list(adapter.iter_records(checkpoint))
+
+        next_values = json.loads(adapter.checkpoint_after)["streams"]
+        issue_request = next(url for url in transport.requests if urlparse(url).path.endswith("/issues"))
+        self.assertEqual(next_values["issues"], "2026-12-21T11:50:00Z")
+        self.assertEqual(
+            parse_qs(urlparse(issue_request).query)["since"],
+            ["2026-12-21T11:35:00Z"],
+        )
 
     def test_rejects_checkpoint_for_another_repository_or_invalid_schema(self):
         wrong_repo = json.dumps(
