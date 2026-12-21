@@ -23,9 +23,9 @@ DEFAULT_DATABASE = DEFAULT_DATA_DIR / "knowledge.sqlite3"
 
 
 def _add_passthrough(subparsers, name: str, help_text: str):
-    command = subparsers.add_parser(name, help=help_text, add_help=False)
-    command.add_argument("args", nargs=argparse.REMAINDER)
-    return command
+    # Options for these platform-specific commands belong to their own parser.
+    # main() uses parse_known_args and forwards the untouched remainder.
+    return subparsers.add_parser(name, help=help_text, add_help=False)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -162,7 +162,11 @@ def _search(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args, passthrough = parser.parse_known_args(argv)
+    if passthrough and args.command not in {
+        "discover-slack", "import-slack", "import-github", "maintain",
+    }:
+        parser.error("unrecognized arguments: " + " ".join(passthrough))
     try:
         if args.command == "init":
             return _init_database(args.database)
@@ -172,16 +176,16 @@ def main(argv: list[str] | None = None) -> int:
             return _search(args)
         if args.command == "discover-slack":
             from .discover_slack import main as discover_main
-            return discover_main(args.args)
+            return discover_main(passthrough)
         if args.command == "import-slack":
             from .ingest_slack import main as slack_main
-            return slack_main(args.args)
+            return slack_main(passthrough)
         if args.command == "import-github":
             from .ingest_github import main as github_main
-            return github_main(args.args)
+            return github_main(passthrough)
         if args.command == "maintain":
             from .maintenance import main as maintenance_main
-            forwarded = list(args.args)
+            forwarded = list(passthrough)
             if "--database" not in forwarded:
                 forwarded.extend(["--database", str(DEFAULT_DATABASE)])
             return maintenance_main(forwarded)

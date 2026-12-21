@@ -70,6 +70,37 @@ class KnowledgeConsoleTests(unittest.TestCase):
             ids = [item["record"]["record_id"] for item in result["results"]]
             self.assertEqual(ids, ["private-one"])
 
+    def test_platform_subcommand_options_are_forwarded_without_reordering(self):
+        from NOVA.knowledge_intelligence.cli import build_parser
+
+        parser = build_parser()
+        expected = [
+            "--prompt-token",
+            "--provider-scope", "im:read",
+            "--provider-scope", "mpim:read",
+            "--no-group-dms",
+        ]
+        args, passthrough = parser.parse_known_args(["discover-slack", *expected])
+        self.assertEqual(args.command, "discover-slack")
+        self.assertEqual(passthrough, expected)
+
+        import_args = [
+            "--conversation", "D123ABC456:im",
+            "--oldest", "2026-12-01T00:00:00Z",
+            "--provider-scope", "im:history",
+            "--prompt-token",
+        ]
+        args, passthrough = parser.parse_known_args(["import-slack", *import_args])
+        self.assertEqual(args.command, "import-slack")
+        self.assertEqual(passthrough, import_args)
+
+    def test_unknown_options_are_not_silently_accepted_by_local_search(self):
+        from NOVA.knowledge_intelligence.cli import build_parser
+
+        args, passthrough = build_parser().parse_known_args(["search", "privacy", "--unknown"])
+        self.assertEqual(args.command, "search")
+        self.assertEqual(passthrough, ["--unknown"])
+
 
 if __name__ == "__main__":
     unittest.main()
