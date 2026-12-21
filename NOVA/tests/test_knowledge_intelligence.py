@@ -236,5 +236,33 @@ class KnowledgeIntelligenceTests(unittest.TestCase):
             ingest_from_adapter(MismatchedAdapter(), self.store)
 
 
+    def test_identical_source_revision_is_idempotent_across_ingestion_times(self):
+        from datetime import timedelta
+
+        first = make_record("same-source-revision")
+        later_time = (datetime.fromisoformat(NOW) + timedelta(minutes=10)).isoformat()
+        second_data = first.to_dict()
+        second_data["ingested_at"] = later_time
+        second = KnowledgeRecord.from_dict(second_data)
+
+        self.assertNotEqual(first.ingested_at, second.ingested_at)
+        self.assertEqual(first.fingerprint, second.fingerprint)
+        self.assertTrue(self.store.put_record(first))
+        self.assertFalse(self.store.put_record(second))
+
+    def test_record_fingerprint_changes_when_source_revision_or_payload_changes(self):
+        original = make_record("revision-sensitive")
+        changed_payload = make_record(
+            "revision-sensitive",
+            payload={"mechanism": "new source observation"},
+        )
+        changed_revision_data = original.to_dict()
+        changed_revision_data["source_revision"] = "updated-source-revision"
+        changed_revision = KnowledgeRecord.from_dict(changed_revision_data)
+
+        self.assertNotEqual(original.fingerprint, changed_payload.fingerprint)
+        self.assertNotEqual(original.fingerprint, changed_revision.fingerprint)
+
+
 if __name__ == "__main__":
     unittest.main()
