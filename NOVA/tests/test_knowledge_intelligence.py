@@ -1,5 +1,9 @@
+import json
+import sqlite3
+import tempfile
 import unittest
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from NOVA.knowledge_intelligence import (
     AccessContext,
@@ -198,6 +202,63 @@ class KnowledgeIntelligenceTests(unittest.TestCase):
         self.store.add_relation(source.record_id, "shares_mechanism_with", target.record_id, "https://github.example/relation/symmetric", NOW)
         hits = self.store.search("lease fencing", self.owner, relation_depth=1, limit=5)
         self.assertEqual([hit.record.record_id for hit in hits], ["mechanism-source", "mechanism-target"])
+
+    def test_source_revision_lookup_uses_indexed_metadata(self):
+        old = KnowledgeRecord.from_dict({
+            **make_record("source-old").to_dict(),
+            "source_id": "issue:77",
+            "source_revision": "rev-old",
+            "observed_at": "2026-12-20T10:00:00Z",
+        })
+        new = KnowledgeRecord.from_dict({
+            **make_record("source-new").to_dict(),
+            "source_id": "issue:77",
+            "source_revision": "rev-new",
+            "observed_at": "2026-12-21T10:00:00Z",
+        })
+        self.store.put_record(old)
+        self.store.put_record(new)
+
+        latest = self.store.find_latest_source_record(
+            "github", "issue:77", self.owner
+        )
+        self.assertEqual(latest.record_id, "source-new")
+
+        plan = self.store._db.execute(
+            "EXPLAIN QUERY PLAN SELECT record_id FROM record_source_index "
+            "WHERE source_platform = ? AND source_id = ? "
+            "ORDER BY sort_at DESC, source_revision DESC, record_id DESC",
+            ("github", "issue:77"),
+        ).fetchall()
+        self.assertTrue(any("record_source_lookup_idx" in row[3] for row in plan))
+
+    def test_existing_sqlite_store_is_backfilled_with_source_metadata_index(self):
+        record = make_record("legacy-source-record")
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "legacy.sqlite3"
+            connection = sqlite3.connect(database)
+            connection.execute(
+                "CREATE TABLE records (record_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, "
+                "data_json TEXT NOT NULL, index_text TEXT NOT NULL)"
+            )
+            connection.execute(
+                "INSERT INTO records(record_id, fingerprint, data_json, index_text) VALUES (?, ?, ?, ?)",
+                (
+                    record.record_id,
+                    record.fingerprint,
+                    json.dumps(record.to_dict(), sort_keys=True, separators=(",", ":")),
+                    record.index_text,
+                ),
+            )
+            connection.commit()
+            connection.close()
+
+            with SQLiteKnowledgeStore(str(database)) as migrated:
+                found = migrated.find_latest_source_record(
+                    record.source_platform, record.source_id, self.owner
+                )
+                self.assertIsNotNone(found)
+                self.assertEqual(found.record_id, record.record_id)
 
     def test_relationship_metadata_is_validated_and_timestamp_normalized(self):
         source = make_record("relation-validation-source")
