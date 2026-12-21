@@ -24,9 +24,19 @@ class KnowledgeSourceAdapter(Protocol):
 
 
 @dataclass(frozen=True)
+class KnowledgeRelation:
+    source_id: str
+    predicate: str
+    target_id: str
+    source_uri: str
+    created_at: str
+
+
+@dataclass(frozen=True)
 class IngestResult:
     inserted: int
     unchanged: int
+    relations_inserted: int = 0
     checkpoint_after: str | None = None
     complete_scan: bool | None = None
 
@@ -70,6 +80,21 @@ def ingest_from_adapter(
             yield record
 
     result = ingest_records(validated_records(), store)
+    relation_count = 0
+    relation_iterator = getattr(adapter, "iter_relations", None)
+    if callable(relation_iterator):
+        for relation in relation_iterator(store):
+            if not isinstance(relation, KnowledgeRelation):
+                raise TypeError("adapter iter_relations() must yield KnowledgeRelation instances.")
+            if store.add_relation(
+                relation.source_id,
+                relation.predicate,
+                relation.target_id,
+                relation.source_uri,
+                relation.created_at,
+            ):
+                relation_count += 1
+
     complete_scan = getattr(adapter, "complete_scan", None)
     checkpoint_after = getattr(adapter, "checkpoint_after", None)
     if complete_scan is not True:
@@ -77,6 +102,7 @@ def ingest_from_adapter(
     return IngestResult(
         inserted=result.inserted,
         unchanged=result.unchanged,
+        relations_inserted=relation_count,
         checkpoint_after=checkpoint_after if isinstance(checkpoint_after, str) else None,
         complete_scan=complete_scan if isinstance(complete_scan, bool) else None,
     )
