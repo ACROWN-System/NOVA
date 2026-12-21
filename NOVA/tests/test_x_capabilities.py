@@ -7,6 +7,7 @@ from NOVA.knowledge_intelligence.x_capabilities import build_x_manifest
 BILLING = frozenset({
     "x:api:billing-approved",
     "x:api:credits-available-verified",
+    "x:api:spend-limit-verified",
 })
 
 
@@ -44,6 +45,17 @@ class XCapabilityManifestTests(unittest.TestCase):
             entitlements={"x:api:billing-approved"},
         )
         self.assertFalse(approved_only.permits(
+            self.manifest, "dms.events.read", "x:account:owner"
+        ))
+        funded_without_limit = self._authorization(
+            scopes={"dm.read"},
+            capabilities={"dms.events.read"},
+            entitlements={
+                "x:api:billing-approved",
+                "x:api:credits-available-verified",
+            },
+        )
+        self.assertFalse(funded_without_limit.permits(
             self.manifest, "dms.events.read", "x:account:owner"
         ))
         funded = self._authorization(

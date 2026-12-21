@@ -280,6 +280,7 @@ operation requires both verified entitlements:
 
 - `x:api:billing-approved` — an explicit, separately recorded NOVA/project budget approval.
 - `x:api:credits-available-verified` — an independently verified positive X API credit balance.
+- `x:api:spend-limit-verified` — an independently verified X Developer Console spending limit.
 
 The ordinary provider-scope, NOVA capability, exact resource, authorization-expiry and
 acting-entity gates still apply. Writes and destructive actions require per-action

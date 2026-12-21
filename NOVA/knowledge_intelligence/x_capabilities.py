@@ -14,6 +14,7 @@ from .connectors import CapabilitySpec, ConnectorManifest
 _BILLING_GATES = (
     "x:api:billing-approved",
     "x:api:credits-available-verified",
+    "x:api:spend-limit-verified",
 )
 
 
