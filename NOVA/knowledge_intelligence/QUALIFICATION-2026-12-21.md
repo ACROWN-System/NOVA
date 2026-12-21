@@ -1,0 +1,42 @@
+# NOVA GitHub Knowledge Source Qualification — 2026-12-21
+
+## Result
+
+**Bounded live read-only qualification passed.** The live test exercised the GitHub source adapter against the public ACROWN-System/NOVA repository. It used GitHub Actions' automatically issued token with read-only repository-content, issues, and pull-request permissions. No personal access token was used.
+
+| Evidence | Observed result |
+| --- | --- |
+| GitHub Actions run | [50759211991](https://github.com/ACROWN-System/NOVA/actions/runs/50759211991) |
+| Tested feature-branch commit | 5aaf64e3c94e683a7a468703e4db6f8c95b1db9d |
+| Python compile step | Passed |
+| Full NOVA unit-test discovery | 301 tests passed |
+| Source repository | ACROWN-System/NOVA (public) |
+| Page cap | 2 pages per source stream |
+| Knowledge records inserted into ephemeral test store | 394 |
+| Knowledge relationships inserted | 210 |
+| GitHub write operations | 0 |
+| Complete repository scan | No — the deliberate two-page cap stopped the scan before all pages were read |
+
+## What this proves
+
+- The standard-library transport can authenticate with the ephemeral Actions token without placing a long-lived credential in the repository.
+- The adapter can make live read-only requests to GitHub and parse actual pagination links, including the observed combination of after and page cursors.
+- The code can normalize real repository issues, pull-request summaries and comments into bounded, provenance-bearing records.
+- The ingestion boundary can create source relationships while respecting the deliberately configured private NOVA access scope.
+- The source connector, persistence and relation path work together on a real public source within the bounded test configuration.
+
+## Limits
+
+This was a qualification smoke test, not a full repository import or production certification.
+
+- The two-page-per-stream cap was intentional; complete_scan was false. The result does not represent all issues, pull requests or comments in the repository.
+- The database was in-memory/ephemeral and was not exported as an artifact.
+- The source-deletion/tombstone and retention reconciliation path is not implemented.
+- The test does not prove production-scale performance, encrypted local storage, correctness of automated claim extraction, long-term checkpoint operation, or Slack/other platform integration.
+- The test does not activate a scheduled job, webhook, external embedding service, paid resource, or production system.
+
+## Subsequent workflow hardening
+
+After this qualification, the live smoke check was moved into a dedicated CI job with only the permissions it needs. The ordinary compile/unit-test job retains contents: read only. The dedicated job is restricted to this same-repository feature branch, follows the successful unit-test job, and disables checkout credential persistence. The source adapter itself was unchanged by that workflow separation.
+
+The subsequent head must pass CI again before this qualification is treated as the current branch-head check.
