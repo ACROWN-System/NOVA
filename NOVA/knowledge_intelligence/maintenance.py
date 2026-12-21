@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 from .store import SQLiteKnowledgeStore
+from .local_store import open_local_knowledge_store
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -25,7 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     if not database.exists() or not database.is_file():
         raise SystemExit("Database path must point to an existing local file.")
     try:
-        with SQLiteKnowledgeStore(str(database)) as store:
+        with open_local_knowledge_store(database) as store:
             expired = store.count_expired()
             purged = store.purge_expired(limit=args.limit) if args.apply else 0
         print(json.dumps({

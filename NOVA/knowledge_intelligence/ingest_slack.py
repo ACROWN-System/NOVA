@@ -16,6 +16,7 @@ from .slack_source import (
     UrllibSlackTransport,
 )
 from .store import SQLiteKnowledgeStore
+from .local_store import open_local_knowledge_store
 from .ingest import ingest_from_adapter
 from .slack_source import MAX_CHECKPOINT_BYTES
 
@@ -183,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
             retention_seconds=None if args.retain_indefinitely else args.retention_days * 86400,
         )
         saved = load_checkpoint(checkpoint)
-        with SQLiteKnowledgeStore(str(database)) as store:
+        with open_local_knowledge_store(database) as store:
             result = ingest_from_adapter(adapter, store, checkpoint=saved)
         if result.checkpoint_after is not None:
             save_checkpoint(checkpoint, result.checkpoint_after)

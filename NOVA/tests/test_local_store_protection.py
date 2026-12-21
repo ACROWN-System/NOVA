@@ -12,13 +12,13 @@ from NOVA.knowledge_intelligence.store import SQLiteKnowledgeStore
 
 class FakeProtector:
     def protect(self, data: bytes) -> bytes:
-        return b"test-protected:" + data
+        return b"test-protected:" + data[::-1]
 
     def unprotect(self, data: bytes) -> bytes:
         prefix = b"test-protected:"
         if not data.startswith(prefix):
             raise ValueError("invalid test envelope")
-        return data[len(prefix):]
+        return data[len(prefix):][::-1]
 
 
 def sample_record() -> KnowledgeRecord:

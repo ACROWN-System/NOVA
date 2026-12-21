@@ -16,6 +16,7 @@ import sys
 
 from .records import AccessContext
 from .store import SQLiteKnowledgeStore
+from .local_store import open_local_knowledge_store
 
 DEFAULT_DATA_DIR = Path.home() / ".nova"
 DEFAULT_DATABASE = DEFAULT_DATA_DIR / "knowledge.sqlite3"
@@ -59,7 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
 def _init_database(database: Path) -> int:
     path = database.expanduser().resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
-    with SQLiteKnowledgeStore(str(path)):
+    with open_local_knowledge_store(path):
         pass
     if os.name != "nt":
         try:
@@ -87,7 +88,7 @@ def _status(database: Path) -> int:
             "message": "Run the init command or import a source to create the store.",
         }, sort_keys=True))
         return 0
-    with SQLiteKnowledgeStore(str(path)) as store:
+    with open_local_knowledge_store(path) as store:
         record_count = store._db.execute("SELECT COUNT(*) FROM records").fetchone()[0]
         by_platform = {
             row["source_platform"]: row["total"]
@@ -105,7 +106,8 @@ def _status(database: Path) -> int:
         "expired_records": expired,
         "full_text_search": fts_available,
         "records_by_platform": by_platform,
-        "encryption_at_rest": False,
+        "encryption_at_rest": store.encryption_mode != "plaintext",
+        "encryption_mode": store.encryption_mode,
     }, sort_keys=True))
     return 0
 
@@ -119,7 +121,7 @@ def _search(args) -> int:
     if not path.exists():
         raise FileNotFoundError(f"Knowledge database does not exist: {path}. Run init first.")
     access = AccessContext(frozenset(args.scopes))
-    with SQLiteKnowledgeStore(str(path)) as store:
+    with open_local_knowledge_store(path) as store:
         hits = store.search(
             args.query,
             access,

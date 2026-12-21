@@ -39,6 +39,7 @@ class SQLiteKnowledgeStore:
     """
 
     def __init__(self, database: str = ":memory:") -> None:
+        self.encryption_mode = "plaintext"
         self._db = sqlite3.connect(database)
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA foreign_keys = ON")

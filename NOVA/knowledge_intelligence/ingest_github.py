@@ -32,6 +32,7 @@ from .github_source import (
 )
 from .ingest import ingest_from_adapter
 from .store import SQLiteKnowledgeStore
+from .local_store import open_local_knowledge_store
 
 
 def load_checkpoint(path: Path) -> str | None:
@@ -160,7 +161,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             domain=args.domain,
             max_pages_per_stream=args.max_pages_per_stream,
         )
-        with SQLiteKnowledgeStore(str(args.database)) as store:
+        with open_local_knowledge_store(args.database) as store:
             result = ingest_from_adapter(adapter, store, checkpoint=checkpoint)
 
         checkpoint_saved = False

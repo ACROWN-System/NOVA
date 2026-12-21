@@ -122,6 +122,7 @@ class DPAPIEncryptedKnowledgeStore(SQLiteKnowledgeStore):
         self._protector = protector or WindowsDPAPIProtector()
         self._closed = False
         super().__init__(":memory:")
+        self.encryption_mode = "windows_dpapi_user"
         try:
             if self.path.exists():
                 if not self.path.is_file():
