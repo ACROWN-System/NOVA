@@ -361,19 +361,21 @@ class GitHubSourceAdapter:
         if any(len(values) != 1 for values in (*current_query.values(), *next_query.values())):
             raise ValueError("GitHub pagination link contains duplicate query parameters.")
 
+        pagination_keys = {"page", "after", "before"}
         current_params = {key: values[0] for key, values in current_query.items()}
         next_params = {key: values[0] for key, values in next_query.items()}
-        current_page = current_params.pop("page", "1")
-        next_page = next_params.pop("page", None)
-        try:
-            expected_page = int(current_page) + 1
-        except ValueError as exc:
-            raise ValueError("GitHub pagination state has an invalid page number.") from exc
-        if not next_page or not next_page.isdigit() or int(next_page) != expected_page:
-            raise ValueError("GitHub pagination link does not identify the next sequential page.")
+        current_cursors = {key: current_params[key] for key in pagination_keys if key in current_params}
+        next_cursors = {key: next_params[key] for key in pagination_keys if key in next_params}
+        if len(next_cursors) != 1:
+            raise ValueError("GitHub next-page link must contain exactly one supported pagination cursor.")
+
+        # Non-cursor query scope must be preserved. Omitted parameters are
+        # retained from the current request; unexpected or modified filters fail closed.
+        current_scope = {key: value for key, value in current_params.items() if key not in pagination_keys}
+        next_scope = {key: value for key, value in next_params.items() if key not in pagination_keys}
         changed_keys = sorted(
-            key for key, value in next_params.items()
-            if key not in current_params or current_params[key] != value
+            key for key, value in next_scope.items()
+            if key not in current_scope or current_scope[key] != value
         )
         if changed_keys:
             raise ValueError(
@@ -381,11 +383,26 @@ class GitHubSourceAdapter:
                 f"(unexpected or changed parameter names: {', '.join(changed_keys)})."
             )
 
-        # Retain the full original query scope even if GitHub omits an unchanged
-        # parameter from its Link URL. Only the validated sequential page moves.
-        # The numeric-repository path is ignored; the configured route is fixed.
-        current_params["page"] = next_page
-        return f"{API_BASE}{expected_path}?{urlencode(current_params)}"
+        cursor_kind, cursor_value = next(iter(next_cursors.items()))
+        if not cursor_value:
+            raise ValueError("GitHub next-page link contains an empty pagination cursor.")
+        if cursor_kind == "page":
+            current_page = current_cursors.get("page", "1")
+            try:
+                expected_page = int(current_page) + 1
+            except ValueError as exc:
+                raise ValueError("GitHub pagination state has an invalid page number.") from exc
+            if not cursor_value.isdigit() or int(cursor_value) != expected_page:
+                raise ValueError("GitHub pagination link does not identify the next sequential page.")
+        elif cursor_value == current_cursors.get(cursor_kind):
+            raise ValueError("GitHub pagination link did not advance its cursor.")
+
+        # GitHub can emit /repositories/{numeric_id}/... and opaque after/before
+        # cursors. Ignore the returned path and rebuild it against this adapter's
+        # configured owner/repository endpoint.
+        request_params = dict(current_scope)
+        request_params.update(next_cursors)
+        return f"{API_BASE}{expected_path}?{urlencode(request_params)}"
 
     def _fetch_stream(
         self,
