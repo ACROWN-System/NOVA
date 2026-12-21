@@ -122,3 +122,7 @@ The command:
 For a public repository no token is required. For a private repository, configure a fine-grained read-only token in the process environment and remove it after use. Do not paste a token into a chat, issue, source file, shell history, or log. Keep the local SQLite file and checkpoint in a private location. The SQLite file is not encrypted by this package.
 
 The adapter does not yet propagate source deletions or retention events into the local store. Do not use it as a durable archive for sensitive content until a deletion/retention policy is implemented and tested.
+
+## Manual live qualification workflow
+
+The repository also includes a manually dispatched GitHub Actions workflow, NOVA GitHub Knowledge Source Qualification. After this PR is merged, it can perform a bounded read-only qualification against a public repository (default: ACROWN-System/NOVA). It uses only the ephemeral runner filesystem, does not upload the local database or source records, and reports record/relation counts and scan completion. It is not scheduled and does not execute automatically. This workflow has not yet been run against a live repository.
