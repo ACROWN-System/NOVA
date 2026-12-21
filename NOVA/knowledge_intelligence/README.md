@@ -13,6 +13,7 @@ This package is the source-independent implementation of the Global Knowledge In
 - slack_events.py — Slack Events API raw-body signature verifier and allowlisted message lifecycle event normalizer/consumer.
 - slack_capabilities.py — documented Slack API scopes, capability catalog, native feature mappings, and write confirmation defaults.
 - discord_capabilities.py — Discord OAuth scopes, Gateway intents, channel permission bits, voice/interactions and bot-DM capability contracts.
+- x_capabilities.py — X OAuth scopes, post/DM/Activity API capabilities and mandatory billing/verified-credit gates.
 - ingest_slack.py — explicit local CLI for Slack imports; optional `--retention-days` applies a local TTL.
 - maintenance.py — dry-run-first local expiry cleanup; deletion requires explicit `--apply`.
 - providers.py — model-neutral interface for future embedding providers; it makes no network calls.
@@ -269,3 +270,32 @@ records. Add `--apply` to purge a bounded batch (default 500, maximum 10000). Pu
 the body, full-text index entry, relationships, embeddings and source index row, while keeping
 only a body-free record-ID tombstone to prevent stale replay. New compact encodings use NKR2;
 NKR1 records remain readable.
+
+
+## X API capability catalog (disabled by default)
+
+`x_capabilities.py` is a permission catalog only; NOVA does not create an X developer
+app, connect an account, call an endpoint or purchase API credits. Every catalogued
+operation requires both verified entitlements:
+
+- `x:api:billing-approved` — an explicit, separately recorded NOVA/project budget approval.
+- `x:api:credits-available-verified` — an independently verified positive X API credit balance.
+
+The ordinary provider-scope, NOVA capability, exact resource, authorization-expiry and
+acting-entity gates still apply. Writes and destructive actions require per-action
+confirmation. Direct-message reads and writes require user-context OAuth scopes
+(`dm.read` / `dm.write`); an app-only bearer token cannot satisfy the DM capability.
+Public recent-post search can use an app-only bearer token or a user token. No
+`offline.access` scope is included by default.
+
+X documents OAuth 2.0 Authorization Code with PKCE for user context and app-only bearer
+tokens for public data. The X API is credit-funded pay-per-use. Its published rates on
+2026-12-21 list post reads at US$0.005/resource, user reads and DM event reads at
+US$0.010/resource, and DM creation at US$0.015/request. Rates may change; consult the
+live official price page before any approved usage. Eligible "Owned Reads" can have a
+different price only when the endpoint's documented user-ID and developer-app-owner
+conditions are both met; NOVA must not assume that discount.
+
+The catalog does not activate paid usage, imply that credit is available, or grant
+access to all DMs. It is an implementation contract awaiting separately authorized
+credentials and budget approval.

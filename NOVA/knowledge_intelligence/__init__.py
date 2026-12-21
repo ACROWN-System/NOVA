@@ -10,6 +10,7 @@ from .slack_source import SlackAPIError, SlackConversationRef, SlackPage, SlackS
 from .slack_events import SlackEventApplyResult, SlackEventConsumer, SlackEventError, SlackEventReceiver, SlackSignatureError, SlackWebhookDelivery, verify_slack_signature
 from .slack_capabilities import build_slack_manifest
 from .discord_capabilities import build_discord_manifest
+from .x_capabilities import build_x_manifest
 from .providers import EmbeddingProvider
 from .records import AccessContext, KnowledgeRecord
 from .store import RecordConflictError, SearchHit, SQLiteKnowledgeStore
@@ -49,6 +50,7 @@ __all__ = [
     "UrllibSlackTransport",
     "build_slack_manifest",
     "build_discord_manifest",
+    "build_x_manifest",
     "SlackEventApplyResult",
     "SlackEventConsumer",
     "SlackEventError",
