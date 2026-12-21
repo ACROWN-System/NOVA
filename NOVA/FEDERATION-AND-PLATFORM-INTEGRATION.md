@@ -183,10 +183,12 @@ The Python resolver/manifest registry in this PR is a deterministic policy model
 
 Separately, `knowledge_intelligence/governance.py` now provides a cryptographic
 verification path for the deterministic representative-response registry. It
-requires out-of-band pinned Ed25519 public keys, an explicit configured
-minimum governance-root signature threshold (never below two) for mandate
-issuance, status snapshots and revocation, and the mandate-defined quorum of
-distinct eligible approvers for an exact immutable response-rule digest. Decisions carry signed evidence references. Selection
+requires out-of-band pinned Ed25519 public keys, an explicitly pinned HSIAN
+entity reference, an explicitly configured governance-root signature threshold
+(never below two) for mandate issuance, status snapshots and revocation, and
+the mandate-defined quorum of distinct eligible approvers for an exact
+immutable response-rule digest. Root and response-approver roles must belong
+to distinct principals in the configured trust set. Decisions carry signed evidence references. Selection
 also requires a short-lived, multi-root-signed status snapshot whose digest
 covers the complete supplied revocation set.
 
