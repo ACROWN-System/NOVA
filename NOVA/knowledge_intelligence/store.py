@@ -1,0 +1,379 @@
+"""Dependency-free SQLite store for compact knowledge, relations and vectors."""
+
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass
+import json
+import math
+import re
+import sqlite3
+import struct
+from typing import Iterable, Sequence
+
+from .records import AccessContext, KnowledgeRecord, RELATIONS
+
+_TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
+
+
+class RecordConflictError(ValueError):
+    """An immutable record identifier was reused for different knowledge."""
+
+
+@dataclass(frozen=True)
+class SearchHit:
+    record: KnowledgeRecord
+    score: float
+    methods: tuple[str, ...]
+    relation_path: tuple[str, ...] = ()
+    related_from: str | None = None
+
+
+class SQLiteKnowledgeStore:
+    """Small local baseline; replaceable by a remote store/index adapter at scale.
+
+    No external service, API key, model call or third-party Python dependency is
+    required. FTS5 and local cosine search are qualification/backstop paths, not
+    a claim that a linear vector scan is appropriate for a very large corpus.
+    """
+
+    def __init__(self, database: str = ":memory:") -> None:
+        self._db = sqlite3.connect(database)
+        self._db.row_factory = sqlite3.Row
+        self._db.execute("PRAGMA foreign_keys = ON")
+        self._db.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS records (
+                record_id TEXT PRIMARY KEY,
+                fingerprint TEXT NOT NULL,
+                data_json TEXT NOT NULL,
+                index_text TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS relations (
+                source_id TEXT NOT NULL REFERENCES records(record_id) ON DELETE CASCADE,
+                predicate TEXT NOT NULL,
+                target_id TEXT NOT NULL REFERENCES records(record_id) ON DELETE CASCADE,
+                source_uri TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (source_id, predicate, target_id)
+            );
+            CREATE INDEX IF NOT EXISTS relations_target_idx ON relations(target_id);
+            CREATE TABLE IF NOT EXISTS embeddings (
+                record_id TEXT NOT NULL REFERENCES records(record_id) ON DELETE CASCADE,
+                model_id TEXT NOT NULL,
+                dimensions INTEGER NOT NULL,
+                vector BLOB NOT NULL,
+                PRIMARY KEY (record_id, model_id)
+            );
+            """
+        )
+        self.fts_available = True
+        try:
+            self._db.execute(
+                "CREATE VIRTUAL TABLE IF NOT EXISTS records_fts "
+                "USING fts5(record_id UNINDEXED, index_text, tokenize='unicode61')"
+            )
+        except sqlite3.OperationalError:
+            self.fts_available = False
+
+    def close(self) -> None:
+        self._db.close()
+
+    def __enter__(self) -> "SQLiteKnowledgeStore":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
+
+    def put_record(self, record: KnowledgeRecord) -> bool:
+        """Insert once. Identical retries are idempotent; mutation needs a new ID."""
+        existing = self._db.execute(
+            "SELECT fingerprint FROM records WHERE record_id = ?", (record.record_id,)
+        ).fetchone()
+        if existing:
+            if existing["fingerprint"] != record.fingerprint:
+                raise RecordConflictError(
+                    f"record_id {record.record_id!r} already exists with different content; create a new revision record."
+                )
+            return False
+        data_json = json.dumps(
+            record.to_dict(), ensure_ascii=False, allow_nan=False,
+            sort_keys=True, separators=(",", ":"),
+        )
+        with self._db:
+            self._db.execute(
+                "INSERT INTO records(record_id, fingerprint, data_json, index_text) VALUES (?, ?, ?, ?)",
+                (record.record_id, record.fingerprint, data_json, record.index_text),
+            )
+            if self.fts_available:
+                self._db.execute(
+                    "INSERT INTO records_fts(record_id, index_text) VALUES (?, ?)",
+                    (record.record_id, record.index_text),
+                )
+        return True
+
+    def _record(self, record_id: str, access: AccessContext) -> KnowledgeRecord | None:
+        row = self._db.execute(
+            "SELECT data_json FROM records WHERE record_id = ?", (record_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        record = KnowledgeRecord.from_dict(json.loads(row["data_json"]))
+        return record if access.can_read(record) else None
+
+    def get_record(self, record_id: str, access: AccessContext) -> KnowledgeRecord | None:
+        return self._record(record_id, access)
+
+    def add_relation(
+        self,
+        source_id: str,
+        predicate: str,
+        target_id: str,
+        source_uri: str,
+        created_at: str,
+    ) -> bool:
+        if predicate not in RELATIONS:
+            raise ValueError(f"predicate must be one of: {', '.join(sorted(RELATIONS))}.")
+        if not all(isinstance(v, str) and v.strip() for v in (source_id, target_id, source_uri, created_at)):
+            raise ValueError("relation endpoints, source_uri and created_at must be non-empty strings.")
+        if self._db.execute("SELECT 1 FROM records WHERE record_id = ?", (source_id,)).fetchone() is None:
+            raise ValueError(f"unknown source record: {source_id}")
+        if self._db.execute("SELECT 1 FROM records WHERE record_id = ?", (target_id,)).fetchone() is None:
+            raise ValueError(f"unknown target record: {target_id}")
+        with self._db:
+            cursor = self._db.execute(
+                "INSERT OR IGNORE INTO relations(source_id, predicate, target_id, source_uri, created_at) VALUES (?, ?, ?, ?, ?)",
+                (source_id, predicate, target_id, source_uri, created_at),
+            )
+        return cursor.rowcount > 0
+
+    def add_embedding(self, record_id: str, model_id: str, vector: Sequence[float]) -> None:
+        if not isinstance(model_id, str) or not model_id.strip():
+            raise ValueError("model_id must be a non-empty string.")
+        if self._db.execute("SELECT 1 FROM records WHERE record_id = ?", (record_id,)).fetchone() is None:
+            raise ValueError(f"unknown record: {record_id}")
+        if not isinstance(vector, (list, tuple)) or not vector:
+            raise ValueError("vector must be a non-empty list or tuple of numbers.")
+        values: list[float] = []
+        for value in vector:
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                raise ValueError("vector values must be finite numbers.")
+            values.append(float(value))
+        if not any(values):
+            raise ValueError("zero vectors cannot be indexed.")
+        blob = struct.pack(f"!{len(values)}d", *values)
+        with self._db:
+            self._db.execute(
+                "INSERT INTO embeddings(record_id, model_id, dimensions, vector) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(record_id, model_id) DO UPDATE SET dimensions=excluded.dimensions, vector=excluded.vector",
+                (record_id, model_id.strip(), len(values), blob),
+            )
+
+    @staticmethod
+    def _terms(query: str) -> list[str]:
+        terms: list[str] = []
+        for term in _TOKEN_RE.findall(query.casefold()):
+            if len(term) > 1 and term not in terms:
+                terms.append(term)
+        return terms[:32]
+
+    def _visible_records(self, access: AccessContext, projects: set[str] | None) -> list[KnowledgeRecord]:
+        rows = self._db.execute("SELECT data_json FROM records").fetchall()
+        visible: list[KnowledgeRecord] = []
+        for row in rows:
+            record = KnowledgeRecord.from_dict(json.loads(row["data_json"]))
+            if access.can_read(record) and (projects is None or projects.intersection(record.projects)):
+                visible.append(record)
+        return visible
+
+    def search_lexical(
+        self,
+        query: str,
+        access: AccessContext,
+        *,
+        limit: int = 10,
+        projects: Iterable[str] | None = None,
+    ) -> list[tuple[KnowledgeRecord, float]]:
+        terms = self._terms(query)
+        if not terms or limit <= 0:
+            return []
+        project_set = set(projects) if projects is not None else None
+        if self.fts_available:
+            # OR maximizes recall; BM25 still ranks the strongest matches first.
+            match = " OR ".join(f'"{term.replace(chr(34), chr(34) * 2)}"' for term in terms)
+            rows = self._db.execute(
+                "SELECT r.data_json, bm25(records_fts) AS rank "
+                "FROM records_fts JOIN records r ON r.record_id = records_fts.record_id "
+                "WHERE records_fts MATCH ? ORDER BY rank ASC",
+                (match,),
+            ).fetchall()
+            hits: list[tuple[KnowledgeRecord, float]] = []
+            for row in rows:
+                record = KnowledgeRecord.from_dict(json.loads(row["data_json"]))
+                if not access.can_read(record) or (project_set is not None and not project_set.intersection(record.projects)):
+                    continue
+                hits.append((record, float(row["rank"])))
+                if len(hits) >= limit:
+                    break
+            return hits
+
+        scored: list[tuple[KnowledgeRecord, float]] = []
+        for record in self._visible_records(access, project_set):
+            haystack = set(self._terms(record.index_text))
+            overlap = len(set(terms).intersection(haystack))
+            if overlap:
+                scored.append((record, -float(overlap) / len(set(terms))))
+        scored.sort(key=lambda item: (item[1], item[0].record_id))
+        return scored[:limit]
+
+    @staticmethod
+    def _cosine(left: Sequence[float], right: Sequence[float]) -> float:
+        if len(left) != len(right):
+            raise ValueError("query and indexed vectors have different dimensions.")
+        dot = sum(a * b for a, b in zip(left, right, strict=True))
+        left_norm = math.sqrt(sum(a * a for a in left))
+        right_norm = math.sqrt(sum(b * b for b in right))
+        if left_norm == 0 or right_norm == 0:
+            raise ValueError("cosine similarity is undefined for zero vectors.")
+        return dot / (left_norm * right_norm)
+
+    def search_vectors(
+        self,
+        query_vector: Sequence[float],
+        model_id: str,
+        access: AccessContext,
+        *,
+        limit: int = 10,
+        projects: Iterable[str] | None = None,
+    ) -> list[tuple[KnowledgeRecord, float]]:
+        if isinstance(query_vector, (str, bytes)) or not query_vector:
+            raise ValueError("query_vector must be a non-empty numeric sequence.")
+        q: list[float] = []
+        for value in query_vector:
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                raise ValueError("query vector values must be finite numbers.")
+            q.append(float(value))
+        if not any(q):
+            raise ValueError("zero query vectors cannot be searched.")
+        project_set = set(projects) if projects is not None else None
+        rows = self._db.execute(
+            "SELECT e.record_id, e.dimensions, e.vector, r.data_json "
+            "FROM embeddings e JOIN records r ON r.record_id = e.record_id WHERE e.model_id = ?",
+            (model_id,),
+        ).fetchall()
+        scored: list[tuple[KnowledgeRecord, float]] = []
+        for row in rows:
+            if row["dimensions"] != len(q):
+                raise ValueError(
+                    f"embedding dimension mismatch for model {model_id!r}: "
+                    f"expected {row['dimensions']}, received {len(q)}."
+                )
+            record = KnowledgeRecord.from_dict(json.loads(row["data_json"]))
+            if not access.can_read(record) or (project_set is not None and not project_set.intersection(record.projects)):
+                continue
+            vector = struct.unpack(f"!{row['dimensions']}d", row["vector"])
+            scored.append((record, self._cosine(q, vector)))
+        scored.sort(key=lambda item: (-item[1], item[0].record_id))
+        return scored[:limit]
+
+    def _expand_relations(
+        self,
+        seed_ids: list[str],
+        access: AccessContext,
+        *,
+        max_depth: int,
+        max_results: int,
+    ) -> list[tuple[KnowledgeRecord, tuple[str, ...], str]]:
+        if max_depth <= 0 or max_results <= 0:
+            return []
+        queue = deque((record_id, 0, (), record_id) for record_id in seed_ids)
+        visited = set(seed_ids)
+        expanded: list[tuple[KnowledgeRecord, tuple[str, ...], str]] = []
+        while queue and len(expanded) < max_results:
+            current_id, depth, path, origin_id = queue.popleft()
+            if depth >= max_depth:
+                continue
+            # shares_mechanism_with is symmetric; transfer and dependency
+            # relations remain directional so graph traversal cannot invent
+            # a reverse applicability claim.
+            rows = self._db.execute(
+                "SELECT target_id, predicate FROM relations WHERE source_id = ? "
+                "UNION ALL "
+                "SELECT source_id AS target_id, predicate FROM relations "
+                "WHERE target_id = ? AND predicate = 'shares_mechanism_with' "
+                "ORDER BY predicate, target_id",
+                (current_id, current_id),
+            ).fetchall()
+            for row in rows:
+                target_id = row["target_id"]
+                if target_id in visited:
+                    continue
+                target = self._record(target_id, access)
+                if target is None:
+                    continue
+                visited.add(target_id)
+                next_path = (*path, row["predicate"])
+                expanded.append((target, next_path, origin_id))
+                queue.append((target_id, depth + 1, next_path, origin_id))
+                if len(expanded) >= max_results:
+                    break
+        return expanded
+
+    def search(
+        self,
+        query: str,
+        access: AccessContext,
+        *,
+        query_vector: Sequence[float] | None = None,
+        model_id: str | None = None,
+        projects: Iterable[str] | None = None,
+        limit: int = 10,
+        relation_depth: int = 1,
+        relation_slots: int = 2,
+        rrf_k: int = 60,
+    ) -> list[SearchHit]:
+        """Hybrid lexical/vector retrieval plus separately-labelled graph expansion.
+
+        Project/domain tags are descriptive. No project filter is applied unless
+        explicitly requested, allowing cross-domain discoveries by default.
+        """
+        if limit < 0 or relation_depth < 0 or relation_slots < 0 or rrf_k < 1:
+            raise ValueError("limit/relation_depth/relation_slots must be non-negative and rrf_k positive.")
+        if limit == 0:
+            return []
+        lexical = self.search_lexical(query, access, limit=limit, projects=projects)
+        semantic: list[tuple[KnowledgeRecord, float]] = []
+        if query_vector is not None:
+            if not model_id:
+                raise ValueError("model_id is required when query_vector is supplied.")
+            semantic = self.search_vectors(query_vector, model_id, access, limit=limit, projects=projects)
+
+        scores: dict[str, float] = {}
+        methods: dict[str, set[str]] = {}
+        records: dict[str, KnowledgeRecord] = {}
+        for method, ranked in (("lexical", lexical), ("semantic", semantic)):
+            for rank, (record, _raw_score) in enumerate(ranked, start=1):
+                records[record.record_id] = record
+                scores[record.record_id] = scores.get(record.record_id, 0.0) + 1.0 / (rrf_k + rank)
+                methods.setdefault(record.record_id, set()).add(method)
+
+        direct = sorted(scores, key=lambda record_id: (-scores[record_id], record_id))
+        # Reserve a small, explicit part of the result budget for associative
+        # graph discovery so direct text matches cannot crowd it out.
+        reserved_relation_slots = min(relation_slots, max(0, limit - 1))
+        direct_limit = limit - reserved_relation_slots
+        hits = [
+            SearchHit(records[record_id], scores[record_id], tuple(sorted(methods[record_id])))
+            for record_id in direct[:direct_limit]
+        ]
+        expanded = self._expand_relations(
+            direct[: max(1, direct_limit)],
+            access,
+            max_depth=relation_depth,
+            max_results=reserved_relation_slots,
+        )
+        hits.extend(
+            SearchHit(record, 0.0, ("graph_expansion",), relation_path, related_from)
+            for record, relation_path, related_from in expanded
+        )
+        return hits
