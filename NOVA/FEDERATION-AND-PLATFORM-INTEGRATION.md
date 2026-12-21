@@ -201,7 +201,12 @@ signature double. There are currently no provisioned HSIAN trust-anchor keys,
 no real collective mandate or approval signatures, no status-snapshot issuer,
 and no activated production authority. Without those independently governed
 inputs and the real cryptographic backend, the resolver cannot authorise a
-response. This implementation remains review-only and fail-closed.
+response. The signed status snapshot is valid for at most five minutes. The resolver
+does not persist a monotonic last-seen snapshot sequence or query an
+authoritative status service, so a previously signed snapshot can be replayed
+until expiry. Production use must add a separately operated current-status
+source and durable anti-rollback enforcement; this module alone does not
+provide instantaneous revocation. This implementation remains review-only and fail-closed.
 
 
 ## 9. Current implementation status
