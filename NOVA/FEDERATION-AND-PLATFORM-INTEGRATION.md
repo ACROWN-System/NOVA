@@ -250,3 +250,12 @@ CI run [50781381215](https://github.com/ACROWN-System/NOVA/actions/runs/50781381
 Slack documents that Events API requests are signed using the app signing secret and include an `X-Slack-Request-Timestamp` and `X-Slack-Signature`; the body must be verified in its raw form before JSON parsing. The five-minute freshness window is the documented replay-protection pattern. See [Slack request signature verification](https://docs.slack.dev/authentication/verifying-requests-from-slack/), [message_changed](https://api.slack.com/events/message/message_changed), and [message_deleted](https://api.slack.com/events/message/message_deleted).
 
 This is only the request verifier and event normalizer. It is not a deployed Request URL, does not store/deduplicate event IDs, and does not apply edits/deletions to the SQLite store. A durable consumer must deduplicate by `event_id`, apply revisions/tombstones, enforce retention and acknowledge only after persistence. No signing secret or event endpoint has been configured.
+
+
+### Persistent event consumer and deletion reconciliation
+
+`SlackEventConsumer` is now a local service boundary composed from a configured `SlackEventReceiver`, the exact-resource `SlackSourceAdapter`, and `SQLiteKnowledgeStore`. Its public `handle(raw_body, headers)` verifies the original Slack request before any event is applied.
+
+For message and message_changed events it reuses the same canonical record normalizer as history ingestion and creates supersession/thread relations. It persists `event_id` only after the record and applicable relations have been applied; retries are idempotent. For message_deleted it atomically stores the event receipt and a body-free source tombstone, purges all indexed revisions and their relations/embeddings/FTS entries, and blocks subsequent history ingestion from resurrecting the deleted message.
+
+The SQLite schema adds `source_event_receipts` and `source_tombstones` on open, including existing database files. The store's `put_record` checks tombstones under an immediate write transaction. The event consumer is local-only: no public Request URL or signing secret has been configured, and no live Slack event subscription has been activated. A deployed receiver still needs durable request handling, signing-secret management, retry/acknowledgment semantics, and retention policy. The current local SQLite database remains unencrypted.

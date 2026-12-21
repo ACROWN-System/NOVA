@@ -1,8 +1,8 @@
-"""Authenticated, allowlisted Slack Events API request verification.
+"""Authenticated Slack Events API request verification and local event consumption.
 
-This module verifies inbound Slack signatures and normalizes a narrow set of
-message lifecycle events. It does not host an HTTP server, subscribe an app,
-persist event receipts, or mutate the knowledge store.
+This module verifies inbound Slack signatures, normalizes allowlisted message
+lifecycle events, and applies them to the local SQLite knowledge store through
+SlackEventConsumer. It does not host an HTTP server or subscribe an app.
 """
 
 from __future__ import annotations
@@ -16,7 +16,9 @@ import re
 import time
 from typing import Any, Mapping, Iterable
 
-from .slack_source import SlackConversationRef, _slack_timestamp, _identifier, _iso_from_slack
+from .slack_source import SlackConversationRef, SlackSourceAdapter, _slack_timestamp, _identifier, _iso_from_slack
+from .records import AccessContext
+from .store import SQLiteKnowledgeStore
 
 MAX_EVENT_BODY_BYTES = 1_048_576
 MAX_CLOCK_SKEW_SECONDS = 300
@@ -261,7 +263,148 @@ class SlackEventReceiver:
         )
 
 
+@dataclass(frozen=True)
+class SlackEventApplyResult:
+    """Durable outcome of consuming one already-authenticated Slack delivery."""
+
+    kind: str
+    event_id: str | None = None
+    challenge: str | None = None
+    duplicate: bool = False
+    record_inserted: bool = False
+    relations_inserted: int = 0
+    deleted_records: int = 0
+
+
+class SlackEventConsumer:
+    """Verify, deduplicate and apply allowlisted Slack message lifecycle events.
+
+    The adapter supplies the same explicit conversation/time/resource scopes
+    as history ingestion. The consumer stores new/edited message revisions and
+    tombstones deleted messages, with source-event receipts for retry safety.
+    It does not open a network listener or acknowledge an HTTP request; the
+    web service must acknowledge only after this method returns successfully.
+    """
+
+    def __init__(
+        self,
+        receiver: SlackEventReceiver,
+        adapter: SlackSourceAdapter,
+        store: SQLiteKnowledgeStore,
+    ) -> None:
+        if not isinstance(receiver, SlackEventReceiver):
+            raise TypeError("receiver must be a SlackEventReceiver.")
+        if not isinstance(adapter, SlackSourceAdapter):
+            raise TypeError("adapter must be a SlackSourceAdapter.")
+        if not isinstance(store, SQLiteKnowledgeStore):
+            raise TypeError("store must be a SQLiteKnowledgeStore.")
+        self.receiver = receiver
+        self.adapter = adapter
+        self.store = store
+
+    @staticmethod
+    def _message_uri(conversation_id: str, message_ts: str) -> str:
+        return f"https://app.slack.com/archives/{conversation_id}/p{message_ts.replace('.', '')}"
+
+    def handle(
+        self, raw_body: bytes, headers: Mapping[str, str]
+    ) -> SlackEventApplyResult:
+        # This is deliberately the only public consumer entry point: callers
+        # cannot bypass HMAC verification by passing a constructed delivery.
+        delivery = self.receiver.verify(raw_body, headers)
+        if delivery.kind == "url_verification":
+            return SlackEventApplyResult(
+                kind="url_verification",
+                challenge=delivery.challenge,
+            )
+        if not delivery.event_id or not delivery.event_time:
+            raise SlackEventError("verified Slack event is missing its durable identity.")
+        if not delivery.conversation_id or not delivery.message_ts:
+            raise SlackEventError("verified Slack message event is missing its source reference.")
+        if delivery.conversation_id not in self.adapter._resource_scopes:
+            raise SlackEventError("Slack event conversation is not in the ingestion adapter allowlist.")
+
+        if self.store.has_source_event("slack", delivery.event_id):
+            return SlackEventApplyResult(
+                kind=delivery.kind, event_id=delivery.event_id, duplicate=True
+            )
+
+        received_value = self.receiver.now_factory()
+        if isinstance(received_value, datetime):
+            if received_value.tzinfo is None or received_value.utcoffset() is None:
+                raise ValueError("receiver now_factory datetime must be timezone-aware.")
+            received_at = received_value.astimezone(timezone.utc).isoformat()
+        elif isinstance(received_value, (int, float)) and not isinstance(received_value, bool):
+            received_at = datetime.fromtimestamp(
+                float(received_value), tz=timezone.utc
+            ).isoformat()
+        else:
+            raise ValueError("receiver now_factory must return a Unix timestamp or timezone-aware datetime.")
+
+        source_id = f"message:{delivery.conversation_id}:{delivery.message_ts}"
+        source_uri = self._message_uri(delivery.conversation_id, delivery.message_ts)
+
+        if delivery.kind == "message_deleted":
+            removed = self.store.tombstone_source(
+                "slack",
+                source_id,
+                delivery.event_id,
+                delivery.event_time,
+                source_uri,
+                received_at=received_at,
+            )
+            return SlackEventApplyResult(
+                kind=delivery.kind,
+                event_id=delivery.event_id,
+                duplicate=removed is None,
+                deleted_records=removed or 0,
+            )
+
+        if delivery.kind not in {"message", "message_changed"} or delivery.message is None:
+            raise SlackEventError("Slack delivery cannot be applied by this message consumer.")
+
+        # Reuse the exact same normalizer as history ingestion so source IDs,
+        # fingerprints, excerpts, actor refs and revision semantics match.
+        self.adapter._scan_ingested_at = received_at
+        self.adapter._pending_relations = []
+        self.adapter._pending_revisions = []
+        record = self.adapter._record(delivery.conversation_id, delivery.message)
+        inserted = self.store.put_record(record)
+        access = AccessContext(frozenset(
+            self.adapter._resource_scopes[delivery.conversation_id]
+        ))
+        relation_count = 0
+        if self.store.get_record(record.record_id, access) is not None:
+            for relation in self.adapter.iter_relations(self.store):
+                if self.store.add_relation(
+                    relation.source_id,
+                    relation.predicate,
+                    relation.target_id,
+                    relation.source_uri,
+                    relation.created_at,
+                ):
+                    relation_count += 1
+
+        # Receipt is recorded only after the record and applicable relations
+        # have been applied. A retry after a partial failure is idempotent.
+        self.store.record_source_event(
+            "slack",
+            delivery.event_id,
+            delivery.kind,
+            delivery.event_time,
+            received_at,
+        )
+        return SlackEventApplyResult(
+            kind=delivery.kind,
+            event_id=delivery.event_id,
+            record_inserted=inserted,
+            relations_inserted=relation_count,
+        )
+
+
 __all__ = [
+    "SlackEventApplyResult",
+    "SlackEventConsumer",
     "SlackEventError",
     "SlackEventReceiver",
     "SlackSignatureError",

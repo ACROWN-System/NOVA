@@ -75,6 +75,24 @@ class SQLiteKnowledgeStore:
                 vector BLOB NOT NULL,
                 PRIMARY KEY (record_id, model_id)
             );
+            CREATE TABLE IF NOT EXISTS source_event_receipts (
+                source_platform TEXT NOT NULL,
+                event_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                event_at TEXT NOT NULL,
+                received_at TEXT NOT NULL,
+                PRIMARY KEY (source_platform, event_id)
+            );
+            CREATE TABLE IF NOT EXISTS source_tombstones (
+                source_platform TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                event_id TEXT NOT NULL,
+                deleted_at TEXT NOT NULL,
+                source_uri TEXT NOT NULL,
+                PRIMARY KEY (source_platform, source_id)
+            );
+            CREATE INDEX IF NOT EXISTS source_event_receipts_time_idx
+                ON source_event_receipts(source_platform, received_at);
             """
         )
         self._backfill_source_index()
@@ -121,22 +139,155 @@ class SQLiteKnowledgeStore:
     def __exit__(self, exc_type, exc, tb) -> None:
         self.close()
 
-    def put_record(self, record: KnowledgeRecord) -> bool:
-        """Insert once. Identical retries are idempotent; mutation needs a new ID."""
-        existing = self._db.execute(
-            "SELECT fingerprint FROM records WHERE record_id = ?", (record.record_id,)
-        ).fetchone()
-        if existing:
-            if existing["fingerprint"] != record.fingerprint:
-                raise RecordConflictError(
-                    f"record_id {record.record_id!r} already exists with different content; create a new revision record."
-                )
-            return False
-        data_json = json.dumps(
-            record.to_dict(), ensure_ascii=False, allow_nan=False,
-            sort_keys=True, separators=(",", ":"),
-        )
+    @staticmethod
+    def _normalize_source_event_time(value: str, field: str) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{field} must be a timezone-aware ISO-8601 timestamp.")
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError(f"{field} must be a timezone-aware ISO-8601 timestamp.") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError(f"{field} must include a timezone offset.")
+        return parsed.astimezone(timezone.utc).isoformat()
+
+    def has_source_tombstone(self, source_platform: str, source_id: str) -> bool:
+        """True when authoritative source deletion must prevent history re-import."""
+        if not all(isinstance(value, str) and value.strip() for value in (source_platform, source_id)):
+            raise ValueError("source_platform and source_id must be non-empty strings.")
+        return self._db.execute(
+            "SELECT 1 FROM source_tombstones WHERE source_platform = ? AND source_id = ?",
+            (source_platform.strip(), source_id.strip()),
+        ).fetchone() is not None
+
+    def has_source_event(self, source_platform: str, event_id: str) -> bool:
+        if not all(isinstance(value, str) and value.strip() for value in (source_platform, event_id)):
+            raise ValueError("source_platform and event_id must be non-empty strings.")
+        return self._db.execute(
+            "SELECT 1 FROM source_event_receipts WHERE source_platform = ? AND event_id = ?",
+            (source_platform.strip(), event_id.strip()),
+        ).fetchone() is not None
+
+    def record_source_event(
+        self,
+        source_platform: str,
+        event_id: str,
+        event_type: str,
+        event_at: str,
+        received_at: str,
+    ) -> bool:
+        """Persist a source event receipt after its associated action succeeds."""
+        for value, field in (
+            (source_platform, "source_platform"),
+            (event_id, "event_id"),
+            (event_type, "event_type"),
+        ):
+            if not isinstance(value, str) or not value.strip() or len(value.encode("utf-8")) > 256:
+                raise ValueError(f"{field} must be a non-empty bounded string.")
+        normalized_event_at = self._normalize_source_event_time(event_at, "event_at")
+        normalized_received_at = self._normalize_source_event_time(received_at, "received_at")
         with self._db:
+            cursor = self._db.execute(
+                "INSERT OR IGNORE INTO source_event_receipts "
+                "(source_platform, event_id, event_type, event_at, received_at) VALUES (?, ?, ?, ?, ?)",
+                (source_platform.strip(), event_id.strip(), event_type.strip(), normalized_event_at, normalized_received_at),
+            )
+        return cursor.rowcount > 0
+
+    def tombstone_source(
+        self,
+        source_platform: str,
+        source_id: str,
+        event_id: str,
+        deleted_at: str,
+        source_uri: str,
+        *,
+        received_at: str,
+    ) -> int | None:
+        """Atomically deduplicate a deletion event, purge indexed revisions and tombstone the source.
+
+        Returns the number of source revisions purged. A duplicate event returns
+        None. The compact tombstone has no message body or author data and
+        prevents later history re-ingestion of the deleted source identifier.
+        """
+        for value, field, limit in (
+            (source_platform, "source_platform", 100),
+            (source_id, "source_id", 512),
+            (event_id, "event_id", 256),
+            (source_uri, "source_uri", 4096),
+        ):
+            if not isinstance(value, str) or not value.strip() or len(value.encode("utf-8")) > limit:
+                raise ValueError(f"{field} must be a non-empty string within {limit} bytes.")
+            if "\n" in value or "\r" in value:
+                raise ValueError(f"{field} must not contain line breaks.")
+        normalized_deleted_at = self._normalize_source_event_time(deleted_at, "deleted_at")
+        normalized_received_at = self._normalize_source_event_time(received_at, "received_at")
+        removed_count = 0
+        with self._db:
+            receipt = self._db.execute(
+                "INSERT OR IGNORE INTO source_event_receipts "
+                "(source_platform, event_id, event_type, event_at, received_at) VALUES (?, ?, ?, ?, ?)",
+                (source_platform.strip(), event_id.strip(), "message_deleted", normalized_deleted_at, normalized_received_at),
+            )
+            if receipt.rowcount == 0:
+                return None
+
+            rows = self._db.execute(
+                "SELECT record_id FROM record_source_index WHERE source_platform = ? AND source_id = ?",
+                (source_platform.strip(), source_id.strip()),
+            ).fetchall()
+            record_ids = [row["record_id"] for row in rows]
+            if self.fts_available and record_ids:
+                self._db.executemany(
+                    "DELETE FROM records_fts WHERE record_id = ?",
+                    [(record_id,) for record_id in record_ids],
+                )
+            if record_ids:
+                self._db.executemany(
+                    "DELETE FROM records WHERE record_id = ?",
+                    [(record_id,) for record_id in record_ids],
+                )
+            removed_count = len(record_ids)
+            self._db.execute(
+                "INSERT INTO source_tombstones "
+                "(source_platform, source_id, event_id, deleted_at, source_uri) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(source_platform, source_id) DO UPDATE SET "
+                "event_id = excluded.event_id, deleted_at = excluded.deleted_at, source_uri = excluded.source_uri",
+                (source_platform.strip(), source_id.strip(), event_id.strip(), normalized_deleted_at, source_uri.strip()),
+            )
+        return removed_count
+
+    def put_record(self, record: KnowledgeRecord) -> bool:
+        """Insert once; source tombstones and immutable IDs are enforced atomically.
+
+        Stale history pages cannot resurrect a source identifier after a verified
+        deletion event. Identical retries and tombstoned sources return False.
+        """
+        self._db.execute("BEGIN IMMEDIATE")
+        try:
+            tombstone = self._db.execute(
+                "SELECT 1 FROM source_tombstones WHERE source_platform = ? AND source_id = ?",
+                (record.source_platform, record.source_id),
+            ).fetchone()
+            if tombstone is not None:
+                self._db.rollback()
+                return False
+
+            existing = self._db.execute(
+                "SELECT fingerprint FROM records WHERE record_id = ?", (record.record_id,)
+            ).fetchone()
+            if existing:
+                if existing["fingerprint"] != record.fingerprint:
+                    raise RecordConflictError(
+                        f"record_id {record.record_id!r} already exists with different content; create a new revision record."
+                    )
+                self._db.rollback()
+                return False
+
+            data_json = json.dumps(
+                record.to_dict(), ensure_ascii=False, allow_nan=False,
+                sort_keys=True, separators=(",", ":"),
+            )
             self._db.execute(
                 "INSERT INTO records(record_id, fingerprint, data_json, index_text) VALUES (?, ?, ?, ?)",
                 (record.record_id, record.fingerprint, data_json, record.index_text),
@@ -157,7 +308,11 @@ class SQLiteKnowledgeStore:
                     "INSERT INTO records_fts(record_id, index_text) VALUES (?, ?)",
                     (record.record_id, record.index_text),
                 )
-        return True
+            self._db.commit()
+            return True
+        except Exception:
+            self._db.rollback()
+            raise
 
     def _record(self, record_id: str, access: AccessContext) -> KnowledgeRecord | None:
         row = self._db.execute(

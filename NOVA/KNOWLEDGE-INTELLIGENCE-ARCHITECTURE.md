@@ -297,3 +297,10 @@ Commit `70edf54f4eb3c1f60df2e32f9bb528f891f4c748` passed **371 tests** and the i
 The `SlackEventReceiver` module verifies the signature from the unmodified raw HTTP body using HMAC-SHA256, checks a maximum five-minute timestamp skew, rejects oversized/duplicate-key payloads, and requires an exact allowed Slack team and conversation. It normalizes only new-message, message-edited and message-deleted event types plus the URL verification challenge. Deleted-message deliveries intentionally omit the prior message body.
 
 This receiver is an offline component only. It does not host a public endpoint, persist Slack `event_id` deduplication receipts, apply source tombstones, or acknowledge/retry event deliveries. Those functions must be added to a durable event consumer before any app subscribes to message events. No endpoint, signing secret or deployment has been activated.
+
+
+## 21. Durable Slack message lifecycle processing
+
+The local knowledge store now records generic source event receipts and per-source tombstones. A source tombstone is a minimal record of the source identifier, deletion event and time, and source URI; it deliberately does not retain the deleted message body or author. When a Slack message_deleted event is consumed, all locally stored revisions for that exact Slack source ID are removed, with their FTS rows, vectors, and graph relations. Subsequent history ingestion checks the tombstone within an immediate SQLite write transaction and cannot resurrect the deleted message.
+
+`SlackEventConsumer` composes the raw-body signature verifier, allowlisted receiver, canonical history record mapper, and SQLite receipt/tombstone operations. Message edits become new revisions; deletion clears them. Event receipts are persisted for idempotency. This is local processing logic, not a live webhook deployment. The public endpoint, signing-secret lifecycle, durable service, secure SQLite storage, and operational retry/acknowledgment handling remain to be implemented.

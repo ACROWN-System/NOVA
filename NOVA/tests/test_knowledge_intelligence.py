@@ -458,5 +458,114 @@ class KnowledgeIntelligenceTests(unittest.TestCase):
         self.assertNotEqual(original.fingerprint, changed_revision.fingerprint)
 
 
+
+    def test_event_tombstone_purges_all_revisions_and_prevents_resurrection(self):
+        first_data = make_record("slack-rev-one").to_dict()
+        first_data.update({
+            "source_platform": "slack",
+            "source_id": "message:C123ABC456:1797850000.000001",
+            "source_uri": "https://app.slack.com/archives/C123ABC456/p1797850000000001",
+            "payload": {"text_excerpt": "unique sensitive slack payload", "marker": "needle-slack-tombstone"},
+        })
+        second_data = dict(first_data)
+        second_data["record_id"] = "slack-rev-two"
+        second_data["source_revision"] = "edited-revision"
+        second_data["payload"] = {"text_excerpt": "edited sensitive slack payload", "marker": "needle-slack-tombstone"}
+        first = KnowledgeRecord.from_dict(first_data)
+        second = KnowledgeRecord.from_dict(second_data)
+        self.store.put_record(first)
+        self.store.put_record(second)
+        self.store.add_relation(
+            second.record_id, "supersedes", first.record_id,
+            second.source_uri, NOW,
+        )
+        self.store.add_embedding(first.record_id, "test", (1.0, 0.0))
+        self.store.add_embedding(second.record_id, "test", (0.0, 1.0))
+
+        removed = self.store.tombstone_source(
+            "slack",
+            first.source_id,
+            "EvDeleteUnique001",
+            "2026-12-21T11:00:00Z",
+            first.source_uri,
+            received_at="2026-12-21T11:00:01Z",
+        )
+        self.assertEqual(removed, 2)
+        self.assertTrue(self.store.has_source_tombstone("slack", first.source_id))
+        self.assertTrue(self.store.has_source_event("slack", "EvDeleteUnique001"))
+        self.assertIsNone(self.store.get_record(first.record_id, self.owner))
+        self.assertIsNone(self.store.get_record(second.record_id, self.owner))
+        self.assertFalse(self.store.search_lexical("needle-slack-tombstone", self.owner))
+        self.assertEqual(
+            self.store._db.execute("SELECT COUNT(*) FROM relations").fetchone()[0], 0
+        )
+        self.assertEqual(
+            self.store._db.execute("SELECT COUNT(*) FROM embeddings").fetchone()[0], 0
+        )
+        stale = KnowledgeRecord.from_dict({
+            **first.to_dict(),
+            "record_id": "slack-stale-history-copy",
+            "source_revision": "stale-history",
+        })
+        self.assertFalse(self.store.put_record(stale))
+        self.assertIsNone(
+            self.store.tombstone_source(
+                "slack", first.source_id, "EvDeleteUnique001",
+                "2026-12-21T11:00:00Z", first.source_uri,
+                received_at="2026-12-21T11:05:00Z",
+            )
+        )
+
+    def test_event_receipts_are_idempotent_and_survive_store_reopen(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "events.sqlite3"
+            store = SQLiteKnowledgeStore(str(database))
+            self.assertTrue(
+                store.record_source_event(
+                    "slack", "EvPersistent001", "message",
+                    "2026-12-21T10:00:00Z", "2026-12-21T10:00:01Z",
+                )
+            )
+            self.assertFalse(
+                store.record_source_event(
+                    "slack", "EvPersistent001", "message",
+                    "2026-12-21T10:00:00Z", "2026-12-21T10:00:02Z",
+                )
+            )
+            store.close()
+            with SQLiteKnowledgeStore(str(database)) as reopened:
+                self.assertTrue(reopened.has_source_event("slack", "EvPersistent001"))
+
+
+    def test_source_tombstone_persists_across_store_reopen(self):
+        record = make_record("persistent-slack-message")
+        data = record.to_dict()
+        data["source_platform"] = "slack"
+        data["source_id"] = "message:C123ABC456:1797850000.000001"
+        data["source_uri"] = "https://app.slack.com/archives/C123ABC456/p1797850000000001"
+        data["payload"] = {"text_excerpt": "never resurrect deleted context"}
+        record = KnowledgeRecord.from_dict(data)
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "tombstone.sqlite3"
+            store = SQLiteKnowledgeStore(str(database))
+            store.put_record(record)
+            removed = store.tombstone_source(
+                "slack", record.source_id, "EvPersistentDelete001",
+                "2026-12-21T11:00:00Z", record.source_uri,
+                received_at="2026-12-21T11:00:01Z",
+            )
+            self.assertEqual(removed, 1)
+            store.close()
+
+            with SQLiteKnowledgeStore(str(database)) as reopened:
+                self.assertTrue(reopened.has_source_tombstone("slack", record.source_id))
+                stale = KnowledgeRecord.from_dict({
+                    **record.to_dict(),
+                    "record_id": "persistent-slack-message-stale",
+                })
+                self.assertFalse(reopened.put_record(stale))
+                self.assertFalse(reopened.search_lexical("resurrect deleted context", self.owner))
+
+
 if __name__ == "__main__":
     unittest.main()
