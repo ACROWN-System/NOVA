@@ -370,14 +370,26 @@ class GitHubSourceAdapter:
 
         current_params = {key: values[0] for key, values in current_query.items()}
         next_params = {key: values[0] for key, values in next_query.items()}
-        cursor_keys = {"page", "after", "before", "since"}
-        next_cursors = {
-            key: next_params[key] for key in cursor_keys if key in next_params
+        page_cursor_names = {"page", "after", "before"}
+        page_cursors = {
+            key: next_params[key] for key in page_cursor_names if key in next_params
         }
-        if not next_cursors:
-            raise ValueError("GitHub next-page link must contain a supported pagination cursor.")
-        if "after" in next_cursors and "before" in next_cursors:
+        if "after" in page_cursors and "before" in page_cursors:
             raise ValueError("GitHub next-page link cannot use both after and before cursors.")
+
+        # "since" is usually an update-time filter. Treat it as a cursor only
+        # when GitHub supplies no page/after/before cursor and advances it.
+        since_is_cursor = (
+            not page_cursors
+            and "since" in next_params
+            and next_params["since"] != current_params.get("since")
+        )
+        cursor_keys = page_cursor_names | ({"since"} if since_is_cursor else set())
+        next_cursors = dict(page_cursors)
+        if since_is_cursor:
+            next_cursors["since"] = next_params["since"]
+        if not next_cursors:
+            raise ValueError("GitHub next-page link must contain an advancing supported pagination cursor.")
 
         # Non-cursor query scope must be preserved. Omitted parameters are
         # retained from the current request; unexpected or modified filters fail closed.
