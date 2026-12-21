@@ -10,6 +10,7 @@ from NOVA.knowledge_intelligence import (
     GitHubSourceAdapter,
     KnowledgeRecord,
     SQLiteKnowledgeStore,
+    UrllibGitHubTransport,
     ingest_from_adapter,
 )
 
@@ -410,6 +411,79 @@ class GitHubSourceAdapterTests(unittest.TestCase):
         self.assertEqual(record.actor_ref, "github:user:11")
         self.assertTrue(record.source_uri.startswith("https://github.com/ACROWN-System/NOVA/issues/1"))
         self.assertEqual(record.observed_at, "2026-12-21T11:45:00Z")
+
+    def test_http_transport_uses_explicit_token_and_current_api_version(self):
+        class Response:
+            headers = {"Content-Type": "application/json"}
+
+            def __init__(self, body):
+                self.body = body
+                self.read_limit = None
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def read(self, limit):
+                self.read_limit = limit
+                return self.body[:limit]
+
+        class Opener:
+            def __init__(self, response):
+                self.response = response
+                self.request = None
+                self.timeout = None
+
+            def open(self, request, timeout):
+                self.request = request
+                self.timeout = timeout
+                return self.response
+
+        response = Response(b"[]")
+        opener = Opener(response)
+        client = UrllibGitHubTransport(
+            token="test-secret-token",
+            timeout_seconds=7,
+            max_response_bytes=1024,
+        )
+        client._opener = opener
+
+        page = client.get("https://api.github.com/repos/ACROWN-System/NOVA/issues")
+
+        self.assertEqual(page.items, [])
+        self.assertEqual(opener.timeout, 7)
+        self.assertEqual(response.read_limit, 1025)
+        headers = {key.lower(): value for key, value in opener.request.header_items()}
+        self.assertEqual(headers["authorization"], "Bearer test-secret-token")
+        self.assertEqual(headers["x-github-api-version"], "2026-03-10")
+        self.assertNotIn("test-secret-token", opener.request.full_url)
+
+    def test_http_transport_rejects_non_api_hosts_and_oversized_responses(self):
+        client = UrllibGitHubTransport(max_response_bytes=1024)
+        with self.assertRaises(ValueError):
+            client.get("https://attacker.example/repos/ACROWN-System/NOVA/issues")
+
+        class Response:
+            headers = {}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def read(self, limit):
+                return b"x" * limit
+
+        class Opener:
+            def open(self, request, timeout):
+                return Response()
+
+        client._opener = Opener()
+        with self.assertRaisesRegex(RuntimeError, "exceeded"):
+            client.get("https://api.github.com/repos/ACROWN-System/NOVA/issues")
 
     def test_invalid_repository_and_body_limits_are_rejected(self):
         with self.assertRaises(ValueError):
