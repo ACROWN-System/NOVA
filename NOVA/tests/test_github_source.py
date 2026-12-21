@@ -637,7 +637,7 @@ class GitHubSourceAdapterTests(unittest.TestCase):
         self.assertEqual(record.required_scopes, ("owner:private",))
         self.assertEqual(record.actor_ref, "github:user:11")
         self.assertTrue(record.source_uri.startswith("https://github.com/ACROWN-System/NOVA/issues/1"))
-        self.assertEqual(record.observed_at, "2026-12-21T11:45:00Z")
+        self.assertEqual(record.observed_at, "2026-12-21T11:45:00+00:00")
 
     def test_http_transport_uses_explicit_token_and_current_api_version(self):
         class Response:
