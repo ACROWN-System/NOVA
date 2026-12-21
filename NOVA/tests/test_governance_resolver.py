@@ -221,7 +221,7 @@ class GovernanceResolverTests(unittest.TestCase):
             signatures=tuple(
                 ApprovalSignature(x.principal_id, x.key_id,
                                   self.verifier.sign(
-                                      self.keys[1 if x.principal_id == "principal:a" else 2].public_key,
+                                      self.keys[2 if x.principal_id == "principal:a" else 3].public_key,
                                       message,
                                   ))
                 for x in invalid.signatures
