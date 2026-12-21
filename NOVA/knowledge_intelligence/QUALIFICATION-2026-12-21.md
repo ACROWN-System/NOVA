@@ -55,3 +55,18 @@ The connector and shared record/store validation were re-qualified in [GitHub Ac
 - Complete scan: false, by design; no full archive was attempted.
 
 The later commits after this run changed only the README and architecture documentation. No implementation changes followed the tested commit.
+
+
+## Final qualification for the tested implementation revision
+
+The latest complete CI qualification is [GitHub Actions run 50761496768](https://github.com/ACROWN-System/NOVA/actions/runs/50761496768), on feature-branch commit 4308e419bae2f40b8281775ab089d7779e10f8a5.
+
+- Python compilation passed.
+- Full NOVA test discovery: **314 tests passed**.
+- The isolated live GitHub read-only smoke test passed.
+- Live ingestion: 394 records and 210 knowledge relationships.
+- GitHub write operations: zero.
+- Page cap: two pages per stream; complete_scan=false intentionally.
+- The tested revision includes resumable schema-2 checkpoints, legacy schema-1 checkpoint compatibility, checkpoint size/duplicate-key/cursor validation, indexed source metadata with SQLite backfill, and UTC-normalized record timestamps.
+
+This is a bounded integration qualification, not a full repository import or production certification. The live test used an ephemeral Actions token and ephemeral SQLite store; the user's own local CLI has not been run.
