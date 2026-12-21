@@ -346,6 +346,26 @@ class GovernanceResolverTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "public keys must be unique"):
             HSIANGovernanceResolver((*self.keys, duplicate), self.verifier, minimum_root_signatures=2)
 
+    def test_trust_root_quorum_is_explicitly_configured_and_enforced(self):
+        strict = HSIANGovernanceResolver(
+            self.keys, self.verifier, minimum_root_signatures=3
+        )
+        result = strict.resolve_rule(
+            self.rule,
+            (self.mandate,),
+            (self.decision,),
+            status_snapshot=self.make_snapshot(),
+            now=NOW,
+        )
+        self.assertFalse(result.authorised)
+        self.assertIn("at least 3 distinct governance-root signatures", result.reason)
+
+    def test_trust_root_quorum_cannot_be_weakened_below_two(self):
+        with self.assertRaisesRegex(ValueError, "at least 2"):
+            HSIANGovernanceResolver(
+                self.keys, self.verifier, minimum_root_signatures=1
+            )
+
     def test_missing_verifier_is_rejected_at_construction(self):
         with self.assertRaises(TypeError):
             HSIANGovernanceResolver(self.keys, None, minimum_root_signatures=2)
