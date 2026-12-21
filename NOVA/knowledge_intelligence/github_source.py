@@ -26,6 +26,7 @@ from .records import AccessContext, KnowledgeRecord
 API_BASE = "https://api.github.com"
 API_VERSION = "2026-03-10"
 CHECKPOINT_SCHEMA = 2
+MAX_CHECKPOINT_BYTES = 32 * 1024
 DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 _LINK_RE = re.compile(r'<([^>]+)>\s*;\s*rel="([^"]+)"', re.IGNORECASE)
 _REPO_PART_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
@@ -247,6 +248,19 @@ def _label_tags(labels: Any) -> tuple[str, ...]:
     return tuple(sorted(result))
 
 
+class _DuplicateCheckpointKey(ValueError):
+    pass
+
+
+def _checkpoint_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise _DuplicateCheckpointKey("GitHub checkpoint contains duplicate JSON keys.")
+        result[key] = value
+    return result
+
+
 def _parse_checkpoint(
     checkpoint: str | None, repository: str
 ) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
@@ -254,8 +268,12 @@ def _parse_checkpoint(
         return {}, {}
     if not isinstance(checkpoint, str) or not checkpoint.strip():
         raise ValueError("checkpoint must be None or a non-empty JSON string.")
+    if len(checkpoint.encode("utf-8")) > MAX_CHECKPOINT_BYTES:
+        raise ValueError(f"GitHub checkpoint exceeds the {MAX_CHECKPOINT_BYTES}-byte limit.")
     try:
-        payload = json.loads(checkpoint)
+        payload = json.loads(checkpoint, object_pairs_hook=_checkpoint_object)
+    except _DuplicateCheckpointKey:
+        raise
     except (json.JSONDecodeError, RecursionError) as exc:
         raise ValueError("GitHub checkpoint is not valid JSON.") from exc
     version = payload.get("schema_version") if isinstance(payload, dict) else None
@@ -265,6 +283,7 @@ def _parse_checkpoint(
         or version not in (1, CHECKPOINT_SCHEMA)
         or payload.get("repository") != repository
         or not isinstance(payload.get("streams"), dict)
+        or set(payload) - {"schema_version", "repository", "streams", "continuations"}
     ):
         raise ValueError("GitHub checkpoint schema or repository does not match this adapter.")
 
@@ -293,13 +312,18 @@ def _parse_checkpoint(
         normalized: dict[str, str] = {}
         if "page" in cursor:
             value = cursor["page"]
-            if not isinstance(value, str) or not value.isdigit() or int(value) < 2:
+            if not isinstance(value, str) or len(value) > 12 or not value.isdigit() or int(value) < 2:
                 raise ValueError("GitHub checkpoint page cursor must be a page number of at least 2.")
             normalized["page"] = value
         for key in ("after", "before"):
             if key in cursor:
                 value = cursor[key]
-                if not isinstance(value, str) or not value or len(value.encode("utf-8")) > 4096:
+                if (
+                    not isinstance(value, str)
+                    or not value
+                    or len(value.encode("utf-8")) > 4096
+                    or any(ord(character) < 32 or ord(character) == 127 for character in value)
+                ):
                     raise ValueError(f"GitHub checkpoint {key} cursor is invalid.")
                 normalized[key] = value
         if "since" in cursor:
