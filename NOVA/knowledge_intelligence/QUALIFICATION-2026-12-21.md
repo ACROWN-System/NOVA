@@ -348,3 +348,42 @@ lifecycle registry that reuses the existing knowledge-store connection.
 **Qualification boundary:** These results qualify the registry implementation
 and its current tests, not the governance resolver, HSIAN decision legitimacy,
 or production communication authority. PR #184 remains draft/open/unmerged.
+
+
+## Addendum — Signed HSIAN governance resolver and response-authority boundary
+
+**Qualified implementation commit:** `56903758639abd42aa1acc44fb820ccf363eda8f`  
+**Full PR qualification:** [GitHub Actions run 50837518067](https://github.com/ACROWN-System/NOVA/actions/runs/50837518067)
+
+### Implemented
+
+- Added `knowledge_intelligence/governance.py` with signed mandate, approval-decision, revocation, and status-snapshot records.
+- Added an Ed25519 verification adapter backed by the optional `cryptography` package. Verification fails closed when the package is unavailable; no fallback signature algorithm is used.
+- Trust keys are supplied separately from signed evidence. The resolver rejects duplicate key IDs and duplicate public keys.
+- Resolver configuration pins the expected HSIAN entity reference and an explicit governance-root signature threshold (minimum two). Root and response-approver roles must belong to distinct principals in one trust set.
+- A root-signed mandate identifies eligible response approvers, scopes, validity, and its own minimum approval quorum. Each response decision must be signed by that quorum of distinct eligible approvers.
+- Approval signatures cover a SHA-256 digest of the complete immutable response rule and signed evidence references. The references are provenance pointers; this resolver does not independently retrieve, validate, or certify the evidence content.
+- The resolver requires a multi-root-signed status snapshot covering the canonical supplied revocation set. It checks mandate, decision, key, rule, scope, time, and revocation status before the selector can return pre-authored text.
+- Registry registration and lifecycle changes now require resolver-verified evidence. Revocation and supersession require a valid multi-root-signed revocation included in the signed status snapshot.
+- The selector accepts no caller-supplied authority/approval reference sets. Exact matching, unchanged authored wording, conflict escalation, and no-send behaviour remain in place.
+
+### CI evidence
+
+Run 50837518067 on the qualified implementation commit completed successfully:
+
+- Python compilation passed.
+- **484 tests passed** (2 existing platform-specific skips).
+- Windows DPAPI encrypted-store integration passed.
+- Bounded live read-only GitHub source smoke test passed.
+
+The test suite uses an explicitly test-only signature-verifier double for governance fixtures. The run does not qualify the optional real Ed25519 adapter against a live HSIAN key ceremony or real governance signatures.
+
+### Explicit activation blockers and limitations
+
+- No HSIAN trust-anchor keys, root-key ceremony, real mandates, real approver signatures, or authoritative status-snapshot issuer are configured.
+- No actual HSIAN constitutional root threshold or approver body has been asserted by this implementation. The root threshold and expected entity are configuration inputs, not invented governance facts.
+- Status snapshots have a maximum five-minute lifetime. The resolver does not persist a monotonic last-seen snapshot sequence or fetch the authoritative status feed. A still-valid older signed snapshot can be replayed until expiry. Production revocation freshness requires an independently operated current-status source and durable anti-rollback state; instantaneous revocation is not claimed.
+- Evidence references are signed pointers, not proof that evidence exists or is true.
+- The qualification uses test fixtures and a local SQLite store. It does not qualify identity proofing, distributed key provisioning, multi-tenant isolation, a production governance service, or live communication authority.
+
+**Result:** the deterministic governance verification boundary and tests are implemented, but no real HSIAN authority has been activated or established by this code. Until all external trust, entity, quorum, evidence, current-status, and cryptographic-runtime prerequisites are independently configured and qualified, all operational response selection must remain blocked. PR #184 remains open and draft; no merge or production deployment was performed.
