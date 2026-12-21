@@ -7,6 +7,7 @@ from .profiles import ExternalAccountLink, ProfileField, SubjectProfile
 from .ingest import IngestResult, KnowledgeRelation, KnowledgeSourceAdapter, ingest_from_adapter, ingest_records
 from .github_source import GitHubAPIError, GitHubPage, GitHubSourceAdapter, GitHubTransport, UrllibGitHubTransport
 from .slack_source import SlackAPIError, SlackConversationRef, SlackPage, SlackSourceAdapter, SlackThreadRef, SlackTransport, UrllibSlackTransport
+from .slack_events import SlackEventError, SlackEventReceiver, SlackSignatureError, SlackWebhookDelivery, verify_slack_signature
 from .providers import EmbeddingProvider
 from .records import AccessContext, KnowledgeRecord
 from .store import RecordConflictError, SearchHit, SQLiteKnowledgeStore
@@ -44,6 +45,11 @@ __all__ = [
     "SlackThreadRef",
     "SlackTransport",
     "UrllibSlackTransport",
+    "SlackEventError",
+    "SlackEventReceiver",
+    "SlackSignatureError",
+    "SlackWebhookDelivery",
+    "verify_slack_signature",
     "build_federated_access_context",
     "decode_compact",
     "encode_compact",

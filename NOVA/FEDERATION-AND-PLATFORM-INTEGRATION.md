@@ -234,3 +234,19 @@ A separate Slack Web API token is required for local execution. The ChatGPT Slac
 ### Slack adapter verification status
 
 CI run [50781381215](https://github.com/ACROWN-System/NOVA/actions/runs/50781381215) passed 371 NOVA unit tests. The Slack adapter's transport and ingestion behavior is tested using mocked Slack API responses; it has not yet made a live request using a separate Slack Web API token. Its live operation still requires a separately authorised token and an actual deployment or local CLI run. No Slack workspace data was imported by these tests.
+
+
+### Authenticated Events API receiver
+
+`slack_events.py` implements an offline-verifiable request boundary for Slack's Events API:
+- HMAC-SHA256 v0 signature validation against the original raw HTTP body;
+- case-insensitive headers and a five-minute timestamp replay window;
+- bounded body bytes and duplicate-JSON-key rejection;
+- exact team and channel/DM/MPIM allowlists;
+- URL verification challenge handling;
+- normalization of `message`, `message_changed`, and `message_deleted` events;
+- deletion delivery excludes the previous message content.
+
+Slack documents that Events API requests are signed using the app signing secret and include an `X-Slack-Request-Timestamp` and `X-Slack-Signature`; the body must be verified in its raw form before JSON parsing. The five-minute freshness window is the documented replay-protection pattern. See [Slack request signature verification](https://docs.slack.dev/authentication/verifying-requests-from-slack/), [message_changed](https://api.slack.com/events/message/message_changed), and [message_deleted](https://api.slack.com/events/message/message_deleted).
+
+This is only the request verifier and event normalizer. It is not a deployed Request URL, does not store/deduplicate event IDs, and does not apply edits/deletions to the SQLite store. A durable consumer must deduplicate by `event_id`, apply revisions/tombstones, enforce retention and acknowledge only after persistence. No signing secret or event endpoint has been configured.

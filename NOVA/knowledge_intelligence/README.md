@@ -10,6 +10,7 @@ This package is the source-independent implementation of the Global Knowledge In
 - ingest.py — source-neutral adapter contract and idempotent ingestion with checkpoint reporting.
 - github_source.py — read-only, incremental GitHub adapter for issues/PR summaries, issue comments, and inline PR review comments.
 - slack_source.py — read-only, resource-scoped Slack conversation and selected-thread adapter with bounded time windows.
+- slack_events.py — Slack Events API raw-body signature verifier and allowlisted message lifecycle event normalizer.
 - ingest_slack.py — explicit local CLI for Slack imports; it never runs automatically.
 - providers.py — model-neutral interface for future embedding providers; it makes no network calls.
 - federation.py — entity representations, directed relationships, explicit access grants, and entity-specific access contexts.
@@ -204,3 +205,14 @@ Slack's current documentation applies the reduced Tier 1 rate (one request per m
 - Verified Tier 3 only: `--verified-tier3 --page-size 999 --minimum-request-interval-seconds 0`; increase `--max-requests` only after checking the relevant method limit and operational budget.
 
 The cooldown timestamp is persisted in schema-2 Slack checkpoints. A legacy schema-1 checkpoint remains readable once, then new checkpoints carry `last_request_at`. When the cooldown has not elapsed, the adapter blocks before making a network request. A 429 or transport failure still leaves a rate-limit timestamp for the CLI to save.
+
+
+## Authenticated Slack Events API boundary
+
+`SlackEventReceiver` verifies `X-Slack-Request-Timestamp` and `X-Slack-Signature` over the original raw body using HMAC-SHA256, rejects requests outside a five-minute replay window, applies a bounded body size, and enforces exact team and conversation allowlists. It recognizes URL verification challenges, new messages, message edits and message deletions. A deletion delivery intentionally has no prior message body.
+
+The receiver is not an HTTP server and has not been deployed as a Slack Request URL. It does not persist `event_id` receipts, write to SQLite, propagate deletion tombstones or retry failed event delivery. The eventual consumer must persistently deduplicate event IDs, update/revise the corresponding source records, purge deleted content according to the retention policy, and acknowledge events only after durable processing. Request verification should happen before parsing, as implemented.
+
+To instantiate it in a service, obtain the app's signing secret in the service's secret manager and pass only the allowlisted team/conversations. Never place the signing secret in chat, source code, event payloads, logs or GitHub Actions output.
+
+Official reference: [Verifying requests from Slack](https://docs.slack.dev/authentication/verifying-requests-from-slack/).

@@ -290,3 +290,10 @@ The adapter captures bounded message text, hashes, revisions, attribution refere
 ## 19. Slack adapter offline qualification
 
 Commit `70edf54f4eb3c1f60df2e32f9bb528f891f4c748` passed **371 tests** and the isolated bounded GitHub read-only smoke test in PR CI run [50781381215](https://github.com/ACROWN-System/NOVA/actions/runs/50781381215). The Slack tests exercise GET transport, exact conversation types and history scopes, bounded message content, cursor persistence, parent relations, 429 behavior, request cooldown persistence, and explicit Tier 3 configuration. The Slack adapter was not connected to a live token; the run does not constitute live Slack connector qualification.
+
+
+## 20. Slack Events API trust boundary
+
+The `SlackEventReceiver` module verifies the signature from the unmodified raw HTTP body using HMAC-SHA256, checks a maximum five-minute timestamp skew, rejects oversized/duplicate-key payloads, and requires an exact allowed Slack team and conversation. It normalizes only new-message, message-edited and message-deleted event types plus the URL verification challenge. Deleted-message deliveries intentionally omit the prior message body.
+
+This receiver is an offline component only. It does not host a public endpoint, persist Slack `event_id` deduplication receipts, apply source tombstones, or acknowledge/retry event deliveries. Those functions must be added to a durable event consumer before any app subscribes to message events. No endpoint, signing secret or deployment has been activated.
