@@ -216,3 +216,10 @@ The receiver is not an HTTP server and has not been deployed as a Slack Request 
 To instantiate it in a service, obtain the app's signing secret in the service's secret manager and pass only the allowlisted team/conversations. Never place the signing secret in chat, source code, event payloads, logs or GitHub Actions output.
 
 Official reference: [Verifying requests from Slack](https://docs.slack.dev/authentication/verifying-requests-from-slack/).
+
+
+## Synthetic memory-integrity qualification
+
+See [MEMORY-INTEGRITY-QUALIFICATION.md](MEMORY-INTEGRITY-QUALIFICATION.md). The offline rule-based suite repeats five synthetic scenarios three times: untrusted tool-output provenance, assistant-vs-user attribution, cross-principal ACL isolation including graph expansion, exact-source deletion and non-resurrection while unrelated facts survive, and third-party subject attribution. It uses no real user messages and no LLM judge.
+
+These tests qualify data-layer invariants only. They do not prove agent-level resistance to poisoned prompts or that generated answers preserve attribution. A separate black-box agent/memory harness is required after the live memory write/read pipeline exists.

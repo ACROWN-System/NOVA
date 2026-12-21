@@ -259,3 +259,8 @@ This is only the request verifier and event normalizer. It is not a deployed Req
 For message and message_changed events it reuses the same canonical record normalizer as history ingestion and creates supersession/thread relations. It persists `event_id` only after the record and applicable relations have been applied; retries are idempotent. For message_deleted it atomically stores the event receipt and a body-free source tombstone, purges all indexed revisions and their relations/embeddings/FTS entries, and blocks subsequent history ingestion from resurrecting the deleted message.
 
 The SQLite schema adds `source_event_receipts` and `source_tombstones` on open, including existing database files. The store's `put_record` checks tombstones under an immediate write transaction. The event consumer is local-only: no public Request URL or signing secret has been configured, and no live Slack event subscription has been activated. A deployed receiver still needs durable request handling, signing-secret management, retry/acknowledgment semantics, and retention policy. The current local SQLite database remains unencrypted.
+
+
+### Synthetic memory integrity
+
+The data-layer qualification in `NOVA/knowledge_intelligence/MEMORY-INTEGRITY-QUALIFICATION.md` adds synthetic-only, three-repeat, rule-based tests for untrusted tool-output attribution, assistant/user separation, cross-principal isolation including graph expansion, deletion/non-resurrection, unrelated-fact survival, and third-party attribution. It uses no LLM judge and contains no real private conversation data. It is not a full black-box agent evaluation; that requires a live memory write/read and answer pipeline with a separate deterministic scenario harness.

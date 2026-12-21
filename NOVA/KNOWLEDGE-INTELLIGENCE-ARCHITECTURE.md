@@ -304,3 +304,10 @@ This receiver is an offline component only. It does not host a public endpoint, 
 The local knowledge store now records generic source event receipts and per-source tombstones. A source tombstone is a minimal record of the source identifier, deletion event and time, and source URI; it deliberately does not retain the deleted message body or author. When a Slack message_deleted event is consumed, all locally stored revisions for that exact Slack source ID are removed, with their FTS rows, vectors, and graph relations. Subsequent history ingestion checks the tombstone within an immediate SQLite write transaction and cannot resurrect the deleted message.
 
 `SlackEventConsumer` composes the raw-body signature verifier, allowlisted receiver, canonical history record mapper, and SQLite receipt/tombstone operations. Message edits become new revisions; deletion clears them. Event receipts are persisted for idempotency. This is local processing logic, not a live webhook deployment. The public endpoint, signing-secret lifecycle, durable service, secure SQLite storage, and operational retry/acknowledgment handling remain to be implemented.
+
+
+## 22. Synthetic memory-integrity qualification
+
+NOVA includes a deterministic, synthetic-only suite for five persistent-memory invariants, each repeated three times with rule-based assertions: untrusted tool output remains attributed/unverified; assistant-generated claims do not become user-authored; private memory cannot cross principal scopes or graph expansion; deletion purges the exact source marker while unrelated facts survive; and third-party subjects remain distinct from speakers. See `NOVA/knowledge_intelligence/MEMORY-INTEGRITY-QUALIFICATION.md`.
+
+This validates the SQLite storage/retrieval layer only. It does not validate generated model answers or full black-box agent behavior. The latter requires a separately qualified memory write/read and answer pipeline, fixed synthetic conversations, planted markers, deterministic scoring and explicit failure accounting.
