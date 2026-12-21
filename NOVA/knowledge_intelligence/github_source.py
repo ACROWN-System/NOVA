@@ -26,6 +26,7 @@ from .records import AccessContext, KnowledgeRecord
 API_BASE = "https://api.github.com"
 API_VERSION = "2026-03-10"
 CHECKPOINT_SCHEMA = 1
+DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 _LINK_RE = re.compile(r'<([^>]+)>\s*;\s*rel="([^"]+)"', re.IGNORECASE)
 _REPO_PART_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
 _ISSUE_API_PATH_RE = re.compile(r"^/repos/([^/]+)/([^/]+)/issues/([0-9]+)$", re.IGNORECASE)
@@ -81,20 +82,36 @@ class _SameHostRedirectHandler(HTTPRedirectHandler):
 class UrllibGitHubTransport:
     """Small standard-library GET client; token is supplied by the caller."""
 
-    def __init__(self, token: str | None = None, timeout_seconds: float = 20.0) -> None:
+    def __init__(
+        self,
+        token: str | None = None,
+        timeout_seconds: float = 20.0,
+        max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
+    ) -> None:
         if token is not None and (not isinstance(token, str) or not token.strip()):
             raise ValueError("token must be None or a non-empty string.")
         if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)) or timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be a positive number.")
+        if isinstance(max_response_bytes, bool) or not isinstance(max_response_bytes, int) or max_response_bytes < 1024:
+            raise ValueError("max_response_bytes must be an integer of at least 1024.")
         self._token = token.strip() if token else None
         self._timeout = float(timeout_seconds)
+        self._max_response_bytes = max_response_bytes
         self._opener = build_opener(_SameHostRedirectHandler())
 
     @classmethod
-    def from_environment(cls, timeout_seconds: float = 20.0) -> "UrllibGitHubTransport":
+    def from_environment(
+        cls,
+        timeout_seconds: float = 20.0,
+        max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
+    ) -> "UrllibGitHubTransport":
         """Opt-in environment lookup; no token is read unless this method is called."""
         token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-        return cls(token=token, timeout_seconds=timeout_seconds)
+        return cls(
+            token=token,
+            timeout_seconds=timeout_seconds,
+            max_response_bytes=max_response_bytes,
+        )
 
     def get(self, url: str) -> GitHubPage:
         parsed = urlparse(url)
@@ -119,7 +136,9 @@ class UrllibGitHubTransport:
         request = Request(url, headers=headers, method="GET")
         try:
             with self._opener.open(request, timeout=self._timeout) as response:
-                raw = response.read()
+                raw = response.read(self._max_response_bytes + 1)
+                if len(raw) > self._max_response_bytes:
+                    raise RuntimeError("GitHub REST API response exceeded the configured byte limit.")
                 response_headers = {key.lower(): value for key, value in response.headers.items()}
         except HTTPError as exc:
             response_headers = {key.lower(): value for key, value in (exc.headers.items() if exc.headers else [])}
