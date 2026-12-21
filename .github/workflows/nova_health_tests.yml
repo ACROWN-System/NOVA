@@ -12,6 +12,8 @@ on:
 
 permissions:
   contents: read
+  issues: read
+  pull-requests: read
 
 jobs:
   tests:
@@ -37,6 +39,7 @@ jobs:
         if: github.event_name == 'pull_request' && github.head_ref == 'feat/global-associative-knowledge-intelligence'
         env:
           PYTHONDONTWRITEBYTECODE: '1'
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           python - <<'PY'
           import json
@@ -50,7 +53,7 @@ jobs:
           adapter = GitHubSourceAdapter(
               "ACROWN-System/NOVA",
               transport=UrllibGitHubTransport(
-                  token=None,
+                  token=__import__("os").environ["GITHUB_TOKEN"],
                   timeout_seconds=15,
                   max_response_bytes=8 * 1024 * 1024,
               ),
@@ -64,7 +67,7 @@ jobs:
               "unchanged": result.unchanged,
               "relations_inserted": result.relations_inserted,
               "complete_first_page_scan": result.complete_scan,
-              "credential_mode": "unauthenticated-public-read",
+              "credential_mode": "ephemeral-read-only-actions-token",
               "write_operations": 0,
               "pages_per_stream": 2,
           }, sort_keys=True))
