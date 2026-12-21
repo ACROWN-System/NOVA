@@ -19,6 +19,8 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
@@ -30,3 +32,42 @@ jobs:
 
       - name: Test NOVA health architecture
         run: python -m unittest discover -s NOVA/tests -p 'test_*.py' -v
+
+      - name: Live read-only GitHub source smoke test
+        if: github.event_name == 'pull_request' && github.head_ref == 'feat/global-associative-knowledge-intelligence'
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          python - <<'PY'
+          import json
+          from NOVA.knowledge_intelligence import (
+              GitHubSourceAdapter,
+              SQLiteKnowledgeStore,
+              UrllibGitHubTransport,
+              ingest_from_adapter,
+          )
+
+          adapter = GitHubSourceAdapter(
+              "ACROWN-System/NOVA",
+              transport=UrllibGitHubTransport(
+                  token=None,
+                  timeout_seconds=15,
+                  max_response_bytes=8 * 1024 * 1024,
+              ),
+              required_scopes=("qualification:public-github-source",),
+              max_pages_per_stream=1,
+          )
+          with SQLiteKnowledgeStore() as store:
+              result = ingest_from_adapter(adapter, store)
+          print(json.dumps({
+              "inserted": result.inserted,
+              "unchanged": result.unchanged,
+              "relations_inserted": result.relations_inserted,
+              "complete_first_page_scan": result.complete_scan,
+              "credential_mode": "unauthenticated-public-read",
+              "write_operations": 0,
+              "pages_per_stream": 1,
+          }, sort_keys=True))
+          if result.inserted + result.unchanged == 0:
+              raise SystemExit("The live GitHub source smoke test returned no source records.")
+          PY
