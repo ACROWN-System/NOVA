@@ -332,6 +332,7 @@ class GitHubSourceAdapter:
         self.checkpoint_after: str | None = None
         self.complete_scan = False
         self._pending_relations: list[tuple[str, str, str, str]] = []
+        self._pending_revisions: list[tuple[str, str, str, str]] = []
         self._scan_ingested_at: str | None = None
 
     def _validated_next(self, url: str, expected_path: str, current_url: str) -> str:
@@ -459,7 +460,7 @@ class GitHubSourceAdapter:
             "updated_at": _iso(updated),
             **body,
         }
-        return KnowledgeRecord(
+        record = KnowledgeRecord(
             record_id=record_id,
             kind="issue",
             status="proposal" if is_pull else "attributed_claim",
@@ -477,6 +478,10 @@ class GitHubSourceAdapter:
             payload=payload,
             evidence_refs=(source_uri,),
         )
+        self._pending_revisions.append(
+            (record.record_id, record.source_id, record.source_uri, _iso(updated))
+        )
+        return record
 
     def _issue_number(self, issue_url: Any) -> int:
         if not isinstance(issue_url, str):
@@ -595,11 +600,30 @@ class GitHubSourceAdapter:
         self._pending_relations.append(
             (record.record_id, f"issue:{parent_number}", source_uri, _iso(created))
         )
+        self._pending_revisions.append(
+            (record.record_id, record.source_id, record.source_uri, _iso(updated))
+        )
         return record
 
     def iter_relations(self, store) -> Iterable[KnowledgeRelation]:
-        """Link comments to the latest accessible issue or pull-request revision."""
+        """Link comments to parents and source revisions to prior versions."""
         access = AccessContext(frozenset(self.required_scopes))
+        for source_record_id, stable_source_id, source_uri, observed_at in self._pending_revisions:
+            previous = store.find_latest_source_record(
+                self.source_platform,
+                stable_source_id,
+                access,
+                exclude_record_id=source_record_id,
+            )
+            if previous is not None:
+                yield KnowledgeRelation(
+                    source_id=source_record_id,
+                    predicate="supersedes",
+                    target_id=previous.record_id,
+                    source_uri=source_uri,
+                    created_at=observed_at,
+                )
+
         for source_record_id, parent_source_id, source_uri, created_at in self._pending_relations:
             parent = store.find_latest_source_record(
                 self.source_platform, parent_source_id, access
@@ -625,6 +649,7 @@ class GitHubSourceAdapter:
         self.checkpoint_after = checkpoint
         self._pull_numbers: set[int] = set()
         self._pending_relations = []
+        self._pending_revisions = []
         streams = (
             ("issues", "issues", self._stream_params(self._query_since(prior.get("issues")), issues=True)),
             ("issue_comments", "issues/comments", self._stream_params(self._query_since(prior.get("issue_comments")))),
