@@ -82,6 +82,12 @@ class SQLiteResponseRuleRegistry:
             );
             CREATE INDEX IF NOT EXISTS response_rule_events_rule_idx
                 ON response_rule_events(rule_id, recorded_at);
+            CREATE TRIGGER IF NOT EXISTS response_rule_events_no_update
+                BEFORE UPDATE ON response_rule_events
+                BEGIN SELECT RAISE(ABORT, 'response rule audit events are immutable'); END;
+            CREATE TRIGGER IF NOT EXISTS response_rule_events_no_delete
+                BEFORE DELETE ON response_rule_events
+                BEGIN SELECT RAISE(ABORT, 'response rule audit events are immutable'); END;
             """
         )
 
