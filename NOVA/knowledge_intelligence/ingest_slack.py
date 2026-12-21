@@ -108,7 +108,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--minimum-request-interval-seconds",
         type=float,
         default=60.0,
-        help="Minimum interval across all invocations. Set to 0 only after verifying this app has Tier 3 access.",
+        help="Minimum interval across all invocations. Set to 0 only with --verified-tier3.",
+    )
+    parser.add_argument(
+        "--page-size",
+        type=int,
+        default=15,
+        help="Messages per API response (maximum 15 by default; up to 999 with --verified-tier3).",
+    )
+    parser.add_argument(
+        "--verified-tier3",
+        action="store_true",
+        help="Assert that Slack has confirmed this app is internal or Marketplace Tier 3; permits larger pages and a zero request interval.",
     )
     return parser
 
@@ -138,6 +149,8 @@ def main(argv: list[str] | None = None) -> int:
             granted_provider_scopes=args.provider_scope,
             max_requests_per_run=args.max_requests,
             minimum_request_interval_seconds=args.minimum_request_interval_seconds,
+            page_size=args.page_size,
+            verified_tier3=args.verified_tier3,
         )
         saved = load_checkpoint(checkpoint)
         with SQLiteKnowledgeStore(str(database)) as store:

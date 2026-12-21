@@ -193,4 +193,14 @@ The combined `authorize_connector_operation()` implementation at commit `02891c3
 
 The adapter is an explicit, read-only source connector, not a general workspace export. It requires exact conversation references, a bounded time window, and provider scopes. It supports public channels, private channels, direct messages, group DMs and individually selected threads. Private source records remain `owner:private` by default.
 
-The Slack CLI uses a separate token supplied through `SLACK_TOKEN`; it does not access or export the ChatGPT Slack connector credential. It defaults to one API request per invocation and 15 messages per page. See [the federation and platform integration specification](../FEDERATION-AND-PLATFORM-INTEGRATION.md) for scopes, cursor, retention, and rate-limit constraints.
+The Slack CLI uses a separate token supplied through `SLACK_TOKEN`; it does not access or export the ChatGPT Slack connector credential. Its safe default is 15 messages per page, one request per invocation, and a persisted 60-second minimum interval across invocations. The timestamp is checkpointed before each request and saved even when the API call fails, preventing rapid retry loops. Only after verifying that the app is an internal app, Marketplace-approved, or otherwise entitled to Tier 3 should the operator set `--verified-tier3`; that flag permits page sizes up to 999 and a zero interval. The connector still defaults to one request per invocation unless `--max-requests` is deliberately increased. See [the federation and platform integration specification](../FEDERATION-AND-PLATFORM-INTEGRATION.md) for scope, cursor, retention and rate-limit constraints.
+
+
+### Slack rate-tier configuration
+
+Slack's current documentation applies the reduced Tier 1 rate (one request per minute; maximum 15 objects) to certain unlisted apps and new installations created after the 2025-05-29 change. Internal apps, Marketplace-approved apps, and qualifying older installations retain Tier 3. The local adapter intentionally defaults to the restricted tier because it cannot infer the app's distribution status from the token.
+
+- Restricted default: `--max-requests 1 --page-size 15 --minimum-request-interval-seconds 60`.
+- Verified Tier 3 only: `--verified-tier3 --page-size 999 --minimum-request-interval-seconds 0`; increase `--max-requests` only after checking the relevant method limit and operational budget.
+
+The cooldown timestamp is persisted in schema-2 Slack checkpoints. A legacy schema-1 checkpoint remains readable once, then new checkpoints carry `last_request_at`. When the cooldown has not elapsed, the adapter blocks before making a network request. A 429 or transport failure still leaves a rate-limit timestamp for the CLI to save.

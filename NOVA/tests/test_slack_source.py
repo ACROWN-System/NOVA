@@ -50,6 +50,8 @@ class SlackSourceAdapterTests(unittest.TestCase):
             "transport": FakeSlackTransport(responses),
             "granted_provider_scopes": ("channels:history",),
             "now_factory": lambda: NOW,
+            "minimum_request_interval_seconds": 0,
+            "verified_tier3": True,
         }
         options.update(kwargs)
         return SlackSourceAdapter(
@@ -169,6 +171,8 @@ class SlackSourceAdapterTests(unittest.TestCase):
             granted_provider_scopes=("channels:history",),
             max_requests_per_run=2,
             now_factory=lambda: NOW,
+            minimum_request_interval_seconds=0,
+            verified_tier3=True,
         )
         store = SQLiteKnowledgeStore()
         self.addCleanup(store.close)
@@ -203,6 +207,8 @@ class SlackSourceAdapterTests(unittest.TestCase):
             granted_provider_scopes=("channels:history",),
             max_requests_per_run=1,
             now_factory=lambda: NOW,
+            minimum_request_interval_seconds=0,
+            verified_tier3=True,
         )
         records = list(second.iter_records(saved))
         self.assertTrue(second.complete_scan)
@@ -254,7 +260,7 @@ class SlackSourceAdapterTests(unittest.TestCase):
         })
         with self.assertRaisesRegex(ValueError, "does not match"):
             list(adapter.iter_records(changed))
-        with self.assertRaisesRegex(ValueError, "size limit"):
+        with self.assertRaisesRegex(ValueError, "byte limit"):
             adapter._parse_checkpoint(" " * (33 * 1024))
 
 
@@ -286,6 +292,84 @@ class SlackSourceAdapterTests(unittest.TestCase):
         })
         with self.assertRaisesRegex(ValueError, "completed stream"):
             list(adapter.iter_records(malformed))
+
+
+    def test_unlisted_and_verified_tier3_rate_limits_are_explicit(self):
+        with self.assertRaisesRegex(ValueError, "page_size must be between 1 and 15"):
+            SlackSourceAdapter(
+                [SlackConversationRef("C123ABC456", "public_channel")],
+                oldest="2026-12-20T00:00:00Z",
+                transport=FakeSlackTransport(),
+                granted_provider_scopes=("channels:history",),
+                page_size=16,
+            )
+        with self.assertRaisesRegex(ValueError, "at least 60 seconds"):
+            SlackSourceAdapter(
+                [SlackConversationRef("C123ABC456", "public_channel")],
+                oldest="2026-12-20T00:00:00Z",
+                transport=FakeSlackTransport(),
+                granted_provider_scopes=("channels:history",),
+                minimum_request_interval_seconds=0,
+            )
+        tier3 = SlackSourceAdapter(
+            [SlackConversationRef("C123ABC456", "public_channel")],
+            oldest="2026-12-20T00:00:00Z",
+            transport=FakeSlackTransport(),
+            granted_provider_scopes=("channels:history",),
+            page_size=999,
+            minimum_request_interval_seconds=0,
+            verified_tier3=True,
+        )
+        self.assertEqual(tier3.page_size, 999)
+        self.assertEqual(tier3.minimum_request_interval_seconds, 0)
+
+    def test_persisted_cooldown_prevents_fast_retries_across_invocations(self):
+        first_transport = FakeSlackTransport([
+            SlackPage(
+                {"ok": True, "messages": [], "response_metadata": {"next_cursor": "cursor-2"}},
+                {},
+            )
+        ])
+        first = SlackSourceAdapter(
+            [SlackConversationRef("C123ABC456", "public_channel")],
+            oldest="2026-12-20T00:00:00Z",
+            transport=first_transport,
+            granted_provider_scopes=("channels:history",),
+            now_factory=lambda: NOW,
+            minimum_request_interval_seconds=60,
+        )
+        list(first.iter_records())
+        self.assertFalse(first.complete_scan)
+
+        second_transport = FakeSlackTransport([
+            SlackPage({"ok": True, "messages": []}, {})
+        ])
+        second = SlackSourceAdapter(
+            [SlackConversationRef("C123ABC456", "public_channel")],
+            oldest="2026-12-20T00:00:00Z",
+            transport=second_transport,
+            granted_provider_scopes=("channels:history",),
+            now_factory=lambda: NOW,
+            minimum_request_interval_seconds=60,
+        )
+        with self.assertRaisesRegex(RuntimeError, "cooldown"):
+            list(second.iter_records(first.checkpoint_after))
+        self.assertEqual(second_transport.requests, [])
+
+        later = datetime(2026, 12, 21, 12, 1, 1, tzinfo=timezone.utc)
+        third_transport = FakeSlackTransport([
+            SlackPage({"ok": True, "messages": []}, {})
+        ])
+        third = SlackSourceAdapter(
+            [SlackConversationRef("C123ABC456", "public_channel")],
+            oldest="2026-12-20T00:00:00Z",
+            transport=third_transport,
+            granted_provider_scopes=("channels:history",),
+            now_factory=lambda: later,
+            minimum_request_interval_seconds=60,
+        )
+        list(third.iter_records(first.checkpoint_after))
+        self.assertEqual(len(third_transport.requests), 1)
 
     def test_invalid_window_and_empty_provider_scope_rejected(self):
         for oldest in ("", "2026-12-20T00:00:00", "0"):

@@ -100,3 +100,12 @@ The final policy-gate implementation was tested in [PR CI run 50775922525](https
 - Five additional gate tests verify that an operation requires both the platform connector authorization and the active entity's own scopes, including exact resource allowlists and separate destructive-action confirmation.
 
 This verifies the deterministic policy gate and the existing bounded GitHub source check. It does not qualify live Slack, Discord, X or other non-GitHub connector implementations, because those adapters are not yet implemented. The run used ephemeral Actions credentials and storage. No Slack messages were imported or published and no paid platform API was called.
+
+
+## Slack adapter and rate-tier guard implementation (unqualified live connector)
+
+The Slack history/thread adapter now uses documented HTTP GET methods, exact conversation/thread allowlists, required per-conversation history scopes, bounded time windows, bounded message excerpts/hashes, idempotent cursors and revision/parent relations. It has an explicit local CLI and uses an external token supplied by the operator through an environment variable; it cannot read the ChatGPT connector token.
+
+The restricted-tier default is one request per invocation, 15 objects per page and a checkpoint-persisted 60-second interval across invocations. A separate explicit `--verified-tier3` assertion is required before larger pages (up to 999) or zero interval are permitted. Legacy schema-1 Slack checkpoints remain readable; schema-2 checkpoints preserve the last request timestamp.
+
+The adapter has not yet been run against the user's Slack API token. It is therefore implementation-only and is **not live-qualified**. No Slack message data has been imported into NOVA by this adapter.

@@ -320,6 +320,7 @@ class SlackSourceAdapter:
         max_requests_per_run: int = 1,
         minimum_request_interval_seconds: float = 60.0,
         page_size: int = DEFAULT_PAGE_SIZE,
+        verified_tier3: bool = False,
         stored_text_limit: int = DEFAULT_TEXT_BYTES,
         excerpt_limit: int = DEFAULT_EXCERPT_BYTES,
         now_factory=None,
@@ -347,14 +348,22 @@ class SlackSourceAdapter:
             raise ValueError("latest must be later than oldest.")
         if isinstance(max_requests_per_run, bool) or not isinstance(max_requests_per_run, int) or not 1 <= max_requests_per_run <= 100:
             raise ValueError("max_requests_per_run must be an integer between 1 and 100.")
+        if not isinstance(verified_tier3, bool):
+            raise ValueError("verified_tier3 must be a boolean.")
         if (
             isinstance(minimum_request_interval_seconds, bool)
             or not isinstance(minimum_request_interval_seconds, (int, float))
             or not 0 <= minimum_request_interval_seconds <= 3600
         ):
             raise ValueError("minimum_request_interval_seconds must be between 0 and 3600.")
-        if isinstance(page_size, bool) or not isinstance(page_size, int) or not 1 <= page_size <= 15:
-            raise ValueError("page_size must be between 1 and 15 (the conservative Slack limit).")
+        if not verified_tier3 and minimum_request_interval_seconds < 60:
+            raise ValueError(
+                "unverified Slack apps must enforce at least 60 seconds between requests; "
+                "set verified_tier3 only after confirming internal or Marketplace Tier 3 status."
+            )
+        maximum_page_size = 999 if verified_tier3 else 15
+        if isinstance(page_size, bool) or not isinstance(page_size, int) or not 1 <= page_size <= maximum_page_size:
+            raise ValueError(f"page_size must be between 1 and {maximum_page_size} for this Slack rate tier.")
         if isinstance(stored_text_limit, bool) or not isinstance(stored_text_limit, int) or not 1 <= stored_text_limit <= MAX_TEXT_BYTES:
             raise ValueError(f"stored_text_limit must be between 1 and {MAX_TEXT_BYTES}.")
         if isinstance(excerpt_limit, bool) or not isinstance(excerpt_limit, int) or not 1 <= excerpt_limit <= stored_text_limit:
@@ -380,6 +389,7 @@ class SlackSourceAdapter:
         self.granted_provider_scopes = provider_scopes
         self.max_requests_per_run = max_requests_per_run
         self.minimum_request_interval_seconds = float(minimum_request_interval_seconds)
+        self.verified_tier3 = verified_tier3
         self._last_request_at: str | None = None
         self.page_size = page_size
         self.stored_text_limit = stored_text_limit
