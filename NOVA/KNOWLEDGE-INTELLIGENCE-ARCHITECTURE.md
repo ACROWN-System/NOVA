@@ -131,9 +131,37 @@ Official references:
 
 ## 9. Source connector contract
 
-A platform adapter implements KnowledgeSourceAdapter and yields normalized KnowledgeRecord objects from an explicitly authorised source scope. The core ingestion function is idempotent and source-neutral.
+A platform adapter implements KnowledgeSourceAdapter and yields normalized KnowledgeRecord objects from an explicitly authorised source scope. The core ingestion function is idempotent and source-neutral. IngestResult reports inserted/unchanged counts and exposes a checkpoint only when an adapter confirms a complete scan.
 
-The core currently includes the adapter interface and ingestion function, not live connectors for GitHub, Slack, Discord, email, forums, or other platforms. Each connector requires separate implementation and verification for:
+### First source adapter: GitHub REST (read-only)
+
+github_source.py currently reads three repository-level streams:
+- issues, including pull-request summary records returned by the Issues endpoint;
+- issue discussion comments;
+- inline pull-request review comments.
+
+The connector is read-only. It does not create issues, post comments, review, merge, push, create webhooks, or schedule itself. It does not yet ingest pull-request review-submission decisions, commit history, changed file content, releases, workflow artifacts, GitHub Discussions, or organization-wide activity.
+
+The implementation uses GitHub's official Link pagination headers and three separate incremental since watermarks. It reads pages serially, limits each stream to 20 pages by default, applies a five-minute checkpoint overlap, and does not advance the checkpoint if any stream hits the page cap. Rate-limit and permission errors are surfaced without automatic retry; callers must respect Retry-After and X-RateLimit-Reset. This avoids a tight retry loop or unexpected load.
+
+A caller may supply a fine-grained token through UrllibGitHubTransport(token=...) or explicitly opt into environment lookup with from_environment(). No token is stored in source files or logs. Public repositories may be read without authentication. For private repositories, the token must be scoped to that repository with Issues: read and Pull requests: read permissions as required by the selected endpoints.
+
+The default access scope is owner:private even when the source repository itself is public. Source visibility and permission to disclose a copy into NOVA are separate decisions. A caller must explicitly choose access scopes if a different disclosure policy is intended.
+
+Source text is not copied without limit. The adapter stores bodies up to 5,000 UTF-8 bytes; for longer bodies it retains at most a 1,200-byte excerpt, a SHA-256 digest and the source link. The record revision includes a digest of the source snapshot. The local ingestion timestamp is excluded from the source-content fingerprint so rereading unchanged material is idempotent.
+
+The adapter has not yet been run against a live repository from the NOVA runtime. Its current qualification is based on mocked transport tests; account permissions, repository access, live pagination, and current GitHub rate-limit state still require a deliberate read-only qualification run before operational use.
+
+Official API references:
+- Repository issue listing: https://docs.github.com/en/rest/issues/issues
+- Issue comments: https://docs.github.com/en/rest/issues/comments
+- Pull-request review comments: https://docs.github.com/en/rest/pulls/comments
+- Pagination: https://docs.github.com/en/rest/using-the-rest-api/using-pagination-in-the-rest-api
+- REST API rate limits and best practices: https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api and https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api
+
+### Remaining source connector work
+
+Slack, Discord, email, forums, GitHub discussions, commits, changed files, reviews and other sources still require separate adapters and qualification for:
 - exact read scope and user consent/authorization;
 - platform rate limits and terms;
 - pagination and incremental checkpoints;
