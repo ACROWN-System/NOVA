@@ -232,7 +232,7 @@ class SQLiteResponseRuleRegistry:
     def events(self, rule_id: str) -> tuple[dict, ...]:
         rows = self._db.execute(
             "SELECT event_id, rule_id, event_type, recorded_at, actor_ref, decision_ref, detail "
-            "FROM response_rule_events WHERE rule_id=? ORDER BY recorded_at, event_id",
+            "FROM response_rule_events WHERE rule_id=? ORDER BY rowid",
             (rule_id,),
         ).fetchall()
         return tuple(dict(row) for row in rows)
