@@ -371,8 +371,15 @@ class GitHubSourceAdapter:
             raise ValueError("GitHub pagination state has an invalid page number.") from exc
         if not next_page or not next_page.isdigit() or int(next_page) != expected_page:
             raise ValueError("GitHub pagination link does not identify the next sequential page.")
-        if any(key not in current_params or current_params[key] != value for key, value in next_params.items()):
-            raise ValueError("GitHub pagination link changed the configured query scope.")
+        changed_keys = sorted(
+            key for key, value in next_params.items()
+            if key not in current_params or current_params[key] != value
+        )
+        if changed_keys:
+            raise ValueError(
+                "GitHub pagination link changed the configured query scope "
+                f"(unexpected or changed parameter names: {', '.join(changed_keys)})."
+            )
 
         # Retain the full original query scope even if GitHub omits an unchanged
         # parameter from its Link URL. Only the validated sequential page moves.
