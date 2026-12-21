@@ -391,7 +391,73 @@ class GitHubSourceAdapterTests(unittest.TestCase):
         list(adapter.iter_records(checkpoint))
 
         self.assertFalse(adapter.complete_scan)
-        self.assertEqual(adapter.checkpoint_after, checkpoint)
+        resumed = json.loads(adapter.checkpoint_after)
+        self.assertEqual(resumed["schema_version"], 2)
+        self.assertEqual(resumed["streams"]["issues"], "2026-12-20T10:00:00+00:00")
+        self.assertEqual(resumed["continuations"]["issues"], {"page": "2"})
+
+    def test_page_capped_import_resumes_and_advances_watermark_only_at_completion(self):
+        starting_checkpoint = json.dumps(
+            {
+                "schema_version": 1,
+                "repository": "ACROWN-System/NOVA",
+                "streams": {"issues": "2026-12-20T10:00:00Z"},
+            }
+        )
+        first_next = (
+            "https://api.github.com/repos/ACROWN-System/NOVA/issues"
+            "?state=all&sort=updated&direction=asc&per_page=100&page=2"
+        )
+        first_routes = {
+            ("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage(
+                [issue(1, updated="2026-12-21T11:00:00Z")],
+                {"link": f'<{first_next}>; rel="next"'},
+            ),
+        }
+        with SQLiteKnowledgeStore() as store:
+            first_transport = FakeTransport(first_routes)
+            first_adapter = self.make_adapter(first_routes, max_pages_per_stream=1)
+            first_adapter.transport = first_transport
+            first_result = ingest_from_adapter(first_adapter, store, checkpoint=starting_checkpoint)
+
+            self.assertFalse(first_result.complete_scan)
+            self.assertIsNotNone(first_result.checkpoint_after)
+            first_checkpoint = json.loads(first_result.checkpoint_after)
+            self.assertEqual(first_checkpoint["streams"]["issues"], "2026-12-20T10:00:00+00:00")
+            self.assertEqual(first_checkpoint["continuations"]["issues"], {"page": "2"})
+
+            second_routes = {
+                ("/repos/ACROWN-System/NOVA/issues", 2): GitHubPage(
+                    [issue(2, updated="2026-12-21T11:50:00Z")], {}
+                ),
+            }
+            second_transport = FakeTransport(second_routes)
+            second_adapter = self.make_adapter(second_routes, max_pages_per_stream=1)
+            second_adapter.transport = second_transport
+            second_result = ingest_from_adapter(
+                second_adapter,
+                store,
+                checkpoint=first_result.checkpoint_after,
+            )
+
+            self.assertTrue(second_result.complete_scan)
+            self.assertIsNotNone(second_result.checkpoint_after)
+            completed_checkpoint = json.loads(second_result.checkpoint_after)
+            self.assertEqual(completed_checkpoint["continuations"], {})
+            self.assertEqual(
+                completed_checkpoint["streams"]["issues"],
+                "2026-12-21T11:50:00+00:00",
+            )
+            issue_requests = [
+                url for url in second_transport.requests
+                if urlparse(url).path.endswith("/issues")
+            ]
+            self.assertEqual(len(issue_requests), 1)
+            self.assertEqual(parse_qs(urlparse(issue_requests[0]).query)["page"], ["2"])
+            self.assertEqual(
+                {record.payload["number"] for record in store.search("Record", AccessContext(frozenset({"owner:private"}))) if record.record.kind == "issue"},
+                {1, 2},
+            )
 
     def test_incremental_checkpoint_uses_independent_stream_watermarks(self):
         checkpoint = json.dumps(
