@@ -130,6 +130,8 @@ class SQLiteKnowledgeStore:
         source_platform: str,
         source_id: str,
         access: AccessContext,
+        *,
+        exclude_record_id: str | None = None,
     ) -> KnowledgeRecord | None:
         """Find the newest accessible revision for a stable source identifier.
 
@@ -145,6 +147,7 @@ class SQLiteKnowledgeStore:
             if (
                 record.source_platform != source_platform
                 or record.source_id != source_id
+                or record.record_id == exclude_record_id
                 or not access.can_read(record)
             ):
                 continue
@@ -331,9 +334,10 @@ class SQLiteKnowledgeStore:
                 "SELECT target_id, predicate FROM relations WHERE source_id = ? "
                 "UNION ALL "
                 "SELECT source_id AS target_id, "
-                "CASE WHEN predicate = 'discussed_in' THEN 'has_contribution' ELSE predicate END AS predicate "
+                "CASE WHEN predicate = 'discussed_in' THEN 'has_contribution' "
+                "WHEN predicate = 'supersedes' THEN 'superseded_by' ELSE predicate END AS predicate "
                 "FROM relations WHERE target_id = ? "
-                "AND predicate IN ('shares_mechanism_with', 'discussed_in') "
+                "AND predicate IN ('shares_mechanism_with', 'discussed_in', 'supersedes') "
                 "ORDER BY predicate, target_id",
                 (current_id, current_id),
             ).fetchall()
