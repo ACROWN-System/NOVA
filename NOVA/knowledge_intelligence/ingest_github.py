@@ -63,6 +63,8 @@ def load_checkpoint(path: Path) -> str | None:
 
 def save_checkpoint(path: Path, checkpoint: str) -> None:
     """Atomically replace the checkpoint file after a safe ingestion batch."""
+    if not isinstance(checkpoint, str) or len(checkpoint.encode("utf-8")) > MAX_CHECKPOINT_BYTES:
+        raise ValueError("Refusing to save an oversized or invalid checkpoint.")
     try:
         parsed = json.loads(checkpoint)
     except (json.JSONDecodeError, RecursionError):
