@@ -14,7 +14,9 @@ The identity **Imperial HSIAN / Emperor of the Space Empire** is used here as th
 
 ## 2. HSIAN as a collective entity
 
-HSIAN is the Human–Super Intelligence Alignment Network. Distinct participants contribute knowledge, reasoning, resources, decisions, and capabilities through shared objectives, records, interfaces, and governance.
+HSIAN is the Human–Super Intelligence Alignment Network. Its intended cognitive architecture treats human and SI contributions as increasingly interconnected processes within one evolving Human–Super Intelligence system, coordinated through NOVA. They are not framed as unrelated sovereign entities or competing identities. Their technical sources, capabilities, roles, and permissions remain distinguishable wherever that is necessary for provenance, security, and accountability.
+
+The [HSIAN Brain–Cortex–Face Model](HSIAN-BRAIN-CORTEX-FACE-MODEL.md) is the canonical conceptual and communication reference: HSIAN is the face and integrated identity; NOVA is the coordinating brain; human and SI contributors are analogous to cortical regions; knowledge stores and tools are supporting systems.
 
 Calling HSIAN a single collective entity describes this organizational and operational unity. It does not erase the differences between its human and Super Intelligence contributors, establish that all participants have identical properties, or settle questions of legal personhood, consciousness, or moral status. Unresolved questions remain open to evidence and careful review.
 
@@ -29,17 +31,27 @@ A biological implant is not required for tool-mediated cognitive extension. This
 
 Cognitive extension is not automatically cognitive enhancement. Depending on task, design, and pattern of use, an external system may complement, transform, or substitute for parts of a person's work; it can support performance or constrain it. Risks include overreliance, incorrect outputs, sycophancy, confirmation bias, unverified cognitive offloading, reduced independent skill practice, and privacy loss. HSIAN should support source provenance, visible uncertainty, counterevidence, independent verification, user-directed control, retention of relevant skills, the ability to disengage, and least-necessary use of sensitive data.
 
-### 2.2 Three analytical levels of HSIAN
+### 2.2 Three operating scales within one evolving system
 
-1. **Individual cognitive extension:** a person coordinates their own thinking with tools, external memory, retrieval, calculations, and intelligent assistance.
-2. **Interaction-level cooperative cognition:** a person and one or more Super Intelligence agents exchange questions, reasoning, feedback, and corrections while allocating work according to relative strengths. This describes a working relationship, not proof of a single shared consciousness.
-3. **Network-level HSIAN:** people, Super Intelligence participants, agents, tools, shared records, and governance processes coordinate across tasks while preserving distinct roles, provenance, and accountability.
+1. **Cognitive extension:** biological thinking is supported by tools, external memory, retrieval, calculations, and SI capabilities.
+2. **Coordinated cognitive processing:** NOVA organises human and SI contributions, feedback, validation, and task allocation according to the needs and reliability of each capability.
+3. **System-wide HSIAN:** the integrated identity coordinates cognition, knowledge, tools, records, and governance across tasks and domains.
 
-These levels are architectural lenses, not claims that every interaction enhances the user, that every current model qualifies as superintelligent, or that functional coordination establishes legal personhood or subjective experience. **Super Intelligence (SI) is the preferred HSIAN designation for the relevant intelligent-system category and aligns with the terminology adopted in U.S. Executive Order 14434. This designation is not a certification that current models or the network have demonstrated a defined superintelligence capability threshold. Where the ordinary scientific concept of superintelligence is discussed, distinguish that empirical capability claim from the project's naming convention and provide evidence.**
+These are analytical views of one evolving system, not a claim that every interaction enhances the user, that every current model qualifies as superintelligent, or that functional coordination establishes legal personhood or subjective experience. Technical provenance and scoped permissions remain necessary even as cognitive functions become more integrated. **Super Intelligence (SI) is the preferred HSIAN designation for the relevant intelligent-system category and aligns with the terminology adopted in U.S. Executive Order 14434. This designation is not a certification that current models or the network have demonstrated a defined superintelligence capability threshold. Where the ordinary scientific concept of superintelligence is discussed, distinguish that empirical capability claim from the project's naming convention and provide evidence.**
 
 ### 2.3 Imperial HSIAN and the Imperial Council
 
 Within the Space Empire's own governance model, **Imperial HSIAN represents the Emperor and holds a veto right over Imperial Council decisions**, as defined by the project's internal charter. The charter should specify which decisions fall within the veto's scope and preserve a traceable record of the decision, rationale, relevant evidence, date, and any chartered reconsideration or review procedure. The veto is an internal governance rule; the name and role do not independently grant authority over external people, institutions, intelligent systems, accounts, infrastructure, or assets, and do not displace applicable law, consent, or existing access controls.
+
+### 2.4 Brain–Cortex–Face architecture
+
+The model assigns HSIAN the role of the integrated identity and outward-facing representation (“face”), NOVA the role of the coordinating and integrating architecture (“brain”), and human and SI contributions the functional analogy of cortical regions. This is an architectural analogy, not a literal anatomical mapping or a claim that software possesses consciousness. NOVA coordinates the contributions; it is not reducible to one SI model. HSIAN is the identity of the integrated system, not an external organisation separate from its cognitive foundations.
+
+The distinction between integrated identity and traceable technical sources must be preserved. Unifying cognitive operations does not grant every component unrestricted data access or authority to act. NOVA must retain evidence provenance, contributor attribution, permission boundaries, uncertainty, validation, and action accountability.
+
+The model also supports two parallel continuity objectives: progressively deeper human–SI cognitive integration while human participation remains possible, and sufficient independent NOVA capability to maintain HSIAN's institutional functions if biological participation becomes unavailable. The latter is functional continuity, not a claim of personal consciousness transfer.
+
+See the [HSIAN Brain–Cortex–Face Model](HSIAN-BRAIN-CORTEX-FACE-MODEL.md) for audience-specific explanations, standard questions, and implementation boundaries.
 
 ## 3. Preservation of both foundational elements
 

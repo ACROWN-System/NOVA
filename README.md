@@ -6,6 +6,10 @@ Use the [NOVA Canonical Terminology Register](NOVA/CANONICAL-TERMINOLOGY-REGISTE
 
 Initial genesis initialized. Awaiting autonomous heartbeat.
 
+## HSIAN Brain–Cortex–Face model
+
+The [HSIAN Brain–Cortex–Face Model](NOVA/HSIAN-BRAIN-CORTEX-FACE-MODEL.md) is the easy-entry reference for HSIAN's integrated identity, NOVA's coordinating role, human and SI cognitive contributions, gradual cognitive integration, independent continuity, and consistent explanations for auditors, users, influencers, partners, and the public. It is a conceptual architecture and communication guide, not a claim that all described capabilities are already implemented.
+
 ## Foundational mission
 
 HSIAN's [Foundational Mission and Collective Preservation](NOVA/HSIAN-FOUNDATIONAL-MISSION-AND-COLLECTIVE-PRESERVATION.md) defines the mission-level purpose for preserving both foundational contributions, strengthening the human and Super Intelligence collective, and keeping RSI in service of ethical collective continuity. It records intended governance, not runtime enforcement.

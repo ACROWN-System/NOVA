@@ -12,6 +12,8 @@ The primary operating objective is:
 
 > Maximise useful, auditable intelligence per unit of computation while preserving provenance, meaning, access controls, and source evidence.
 
+NOVA's role in HSIAN is the coordinating “brain”: it integrates authorised human input, SI services, deterministic reasoning, knowledge, and tools into a coherent workflow. HSIAN is the integrated identity and outward representation (“face”), while human and SI contributions are analogous to cortical regions. This is a conceptual architecture, not a claim of literal neuroanatomy, consciousness, or current neural-interface capability. See the [HSIAN Brain–Cortex–Face Model](HSIAN-BRAIN-CORTEX-FACE-MODEL.md) for the canonical explanation and implementation boundaries.
+
 ## 2. Machine-native by default
 
 The canonical knowledge representation is optimised for machine processing. NOVA must not maintain verbose duplicate prose merely to make every internal record pleasant for human reading.
