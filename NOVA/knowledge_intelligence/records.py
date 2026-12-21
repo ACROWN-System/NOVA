@@ -37,6 +37,8 @@ RELATIONS = frozenset(
 
 _TAG_RE = re.compile(r"^[\w][\w.:/@+-]{0,127}$", re.UNICODE)
 MAX_PAYLOAD_BYTES = 16_384
+MAX_TAGS_PER_FIELD = 64
+MAX_EVIDENCE_REFS = 128
 
 
 def _text(value: Any, field: str, *, optional: bool = False) -> str | None:
@@ -54,6 +56,10 @@ def _tags(values: Any, field: str, *, default: tuple[str, ...] = ()) -> tuple[st
         values = default
     if not isinstance(values, (list, tuple, set, frozenset)):
         raise ValueError(f"{field} must be a collection of strings.")
+    if len(values) > MAX_TAGS_PER_FIELD:
+        raise ValueError(f"{field} exceeds the {MAX_TAGS_PER_FIELD}-tag limit.")
+    if len(values) > MAX_EVIDENCE_REFS:
+        raise ValueError(f"{field} exceeds the {MAX_EVIDENCE_REFS}-reference limit.")
     result: list[str] = []
     for value in values:
         item = _text(value, field)
@@ -154,16 +160,37 @@ class KnowledgeRecord:
     evidence_refs: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        for field in ("record_id", "kind", "status", "source_platform", "source_id", "source_uri"):
-            _text(getattr(self, field), field)
+        limits = {
+            "record_id": 512,
+            "kind": 64,
+            "status": 64,
+            "source_platform": 100,
+            "source_id": 512,
+            "source_uri": 4096,
+        }
+        for field, max_bytes in limits.items():
+            normalized = _text(getattr(self, field), field)
+            assert normalized is not None
+            if len(normalized.encode("utf-8")) > max_bytes:
+                raise ValueError(f"{field} exceeds the {max_bytes}-byte limit.")
+            object.__setattr__(self, field, normalized)
+
         if self.kind not in KINDS:
             raise ValueError(f"kind must be one of: {', '.join(sorted(KINDS))}.")
         if self.status not in STATUSES:
             raise ValueError(f"status must be one of: {', '.join(sorted(STATUSES))}.")
-        _timestamp(self.ingested_at, "ingested_at")
-        _timestamp(self.observed_at, "observed_at", optional=True)
-        _text(self.source_revision, "source_revision", optional=True)
-        _text(self.actor_ref, "actor_ref", optional=True)
+
+        normalized_ingested_at = _timestamp(self.ingested_at, "ingested_at")
+        assert normalized_ingested_at is not None
+        object.__setattr__(self, "ingested_at", normalized_ingested_at)
+        normalized_observed_at = _timestamp(self.observed_at, "observed_at", optional=True)
+        object.__setattr__(self, "observed_at", normalized_observed_at)
+
+        for field, max_bytes in (("source_revision", 1024), ("actor_ref", 512)):
+            normalized = _text(getattr(self, field), field, optional=True)
+            if normalized is not None and len(normalized.encode("utf-8")) > max_bytes:
+                raise ValueError(f"{field} exceeds the {max_bytes}-byte limit.")
+            object.__setattr__(self, field, normalized)
         normalized_payload = _json_object(self.payload, "payload")
         if not normalized_payload:
             raise ValueError("payload must not be empty.")
