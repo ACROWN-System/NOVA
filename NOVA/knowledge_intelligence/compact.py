@@ -29,7 +29,7 @@ def encode_compact(record: KnowledgeRecord) -> str:
         list(record.projects),
         list(record.concepts),
         list(record.required_scopes),
-        dict(record.payload),
+        record.to_dict()["payload"],
         list(record.evidence_refs),
     ]
     return json.dumps(row, ensure_ascii=False, allow_nan=False, separators=(",", ":"), sort_keys=False)
