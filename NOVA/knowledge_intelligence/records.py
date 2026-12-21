@@ -30,7 +30,7 @@ RELATIONS = frozenset(
         "shares_mechanism_with", "potentially_transfers_to", "requires",
         "blocks", "authored_by", "discussed_in", "tests", "implements",
         "depends_on", "relates_to", "originated_in", "contributed_to",
-        "participated_in", "observed_in",
+        "participated_in", "observed_in", "has_contribution",
     }
 )
 
