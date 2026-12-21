@@ -46,7 +46,7 @@ def rule(**overrides):
     return ResponseRule(**values)
 
 
-def governance_for(rules, *, minimum_approvals=2):
+def governance_for(rules, *, minimum_approvals=2, revocations=()):
     verifier = TestOnlySignatureVerifier()
     keys = (
         TrustedGovernanceKey("root-key", "principal:root", "root", b"R" * 32),
