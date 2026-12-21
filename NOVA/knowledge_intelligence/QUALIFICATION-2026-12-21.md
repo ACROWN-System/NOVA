@@ -85,3 +85,18 @@ The latest implementation revision was qualified in [GitHub Actions run 50775374
 - New deterministic tests cover directed HSIAN entity relationships, entity-specific representation scopes, explicit and time-bounded grants, non-transitive access, connector provider-scope and NOVA-capability separation, exact resource allowlists, expiry/confirmation controls, field-level profile visibility, and external-account link revocation.
 
 This qualification tests the new local policy/data contracts and repeats the prior bounded GitHub read-only smoke test. It does **not** qualify a live Slack, Discord, X, Matrix, Mattermost, Zulip or other platform connector. No Slack conversation data was imported and no external write operation or paid API request was made.
+
+
+## Combined platform and entity authorization qualification
+
+The final policy-gate implementation was tested in [PR CI run 50775922525](https://github.com/ACROWN-System/NOVA/actions/runs/50775922525), on feature-branch commit `02891c3c94a1f0dc5b55727428d0bfa4aae080b1`.
+
+- Python compilation passed.
+- Full NOVA test discovery: **341 tests passed**.
+- The isolated live public-GitHub read-only smoke job passed.
+- Live bounded ingestion: 394 records and 210 graph relationships.
+- GitHub write operations: zero.
+- The smoke job used two pages per stream and reported complete_scan=false intentionally.
+- Five additional gate tests verify that an operation requires both the platform connector authorization and the active entity's own scopes, including exact resource allowlists and separate destructive-action confirmation.
+
+This verifies the deterministic policy gate and the existing bounded GitHub source check. It does not qualify live Slack, Discord, X or other non-GitHub connector implementations, because those adapters are not yet implemented. The run used ephemeral Actions credentials and storage. No Slack messages were imported or published and no paid platform API was called.

@@ -270,3 +270,8 @@ The profile and external-account models are local data contracts. They do not th
 ## 16. Qualification update — HSIAN federation, connectors, and profiles
 
 Commit `ea88daa0b16ae953019f235a6116a0e4a5f8a456` passed Python compilation and **336 unit tests** in PR CI run [50775374181](https://github.com/ACROWN-System/NOVA/actions/runs/50775374181). The isolated bounded public GitHub smoke test also passed: 394 records, 210 relationships, zero write operations, two pages per stream, and complete_scan=false by design. This confirms the deterministic federation, connector-manifest, and profile tests plus the existing bounded source test; it does not qualify live non-GitHub connectors.
+
+
+## 17. Combined platform and entity authorization qualification
+
+Commit `02891c3c94a1f0dc5b55727428d0bfa4aae080b1` passed Python compilation and **341 tests** in PR CI run [50775922525](https://github.com/ACROWN-System/NOVA/actions/runs/50775922525). The same run passed the isolated bounded public GitHub smoke test: 394 records, 210 relations, zero GitHub writes, two pages per stream, and complete_scan=false by design. The combined `authorize_connector_operation()` gate is covered by tests requiring both external connector permissions and active entity-level scopes. No live Slack, Discord, X, or other non-GitHub adapter is qualified by this run.

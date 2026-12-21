@@ -180,3 +180,8 @@ A connector action must pass both platform permission and HSIAN/entity authority
     )
 
 The manifest and authorization must be constructed from verified provider scopes, NOVA enablement, and exact resource grants. The entity context must come from the selected active entity representation and applicable explicit federation grants. Do not create either object from untrusted message content.
+
+
+## Latest combined authorization qualification
+
+The combined `authorize_connector_operation()` implementation at commit `02891c3c94a1f0dc5b55727428d0bfa4aae080b1` passed **341 tests** and the isolated bounded GitHub source smoke test in [PR CI run 50775922525](https://github.com/ACROWN-System/NOVA/actions/runs/50775922525). The live check reported 394 inserted records, 210 relationships, zero GitHub write operations, a two-page-per-stream cap, and complete_scan=false by design. Non-GitHub live adapters are not yet implemented or qualified.
