@@ -103,3 +103,22 @@ The sample uses a local persistent database path; the library does not create a 
 - Repeat ingestion of the same source revision is idempotent; the local ingestion timestamp is not part of the source-content fingerprint.
 - Original sources remain authoritative; do not replace them with compact records.
 - NKR1 is a compact data protocol, not a learned Neuralese language or a model hidden-state channel.
+
+## Local command-line runner
+
+A standard-library command is included for a deliberate local import:
+
+    python -m NOVA.knowledge_intelligence.ingest_github --repository ACROWN-System/NOVA --database ./nova-knowledge.sqlite3 --checkpoint ./nova-github-checkpoint.json
+
+The command:
+- opens or creates a local SQLite database;
+- reads only the configured repository;
+- reads GITHUB_TOKEN or GH_TOKEN only through the explicit environment helper;
+- uses a separately saved per-stream checkpoint;
+- saves the new checkpoint atomically only after a complete scan;
+- leaves the previous checkpoint unchanged when a scan is incomplete or fails;
+- prints counts and scan status, never source bodies or token values.
+
+For a public repository no token is required. For a private repository, configure a fine-grained read-only token in the process environment and remove it after use. Do not paste a token into a chat, issue, source file, shell history, or log. Keep the local SQLite file and checkpoint in a private location. The SQLite file is not encrypted by this package.
+
+The adapter does not yet propagate source deletions or retention events into the local store. Do not use it as a durable archive for sensitive content until a deletion/retention policy is implemented and tested.
