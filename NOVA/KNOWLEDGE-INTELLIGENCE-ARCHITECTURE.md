@@ -155,7 +155,9 @@ Source text is not copied without limit. The adapter stores bodies up to 5,000 U
 
 A manual GitHub Actions workflow, NOVA GitHub Knowledge Source Qualification, is included to run a bounded read-only check against a public repository after this PR is merged. It uses ephemeral runner storage, reports counts and scan status only, does not upload source records or the local database, and is not scheduled. It has not yet been dispatched.
 
-The adapter has not yet been run against a live repository from the NOVA runtime. Its current qualification is based on mocked transport tests; account permissions, repository access, live pagination, and current GitHub rate-limit state still require a deliberate read-only qualification run before operational use. It does not yet propagate source deletions or retention events into the local store. The current local SQLite file is not encrypted by this package, so this candidate must not be used as a durable archive for sensitive content until retention, deletion, local data protection, and recovery procedures are implemented and tested.
+The adapter has now passed a bounded live PR-CI smoke test against the public NOVA repository. On commit 5aaf64e3c94e683a7a468703e4db6f8c95b1db9d, workflow run 50759211991 completed all 301 unit tests and imported 394 source records plus 210 graph relations from a maximum of two pages per stream using an ephemeral read-only Actions token, with zero GitHub write operations. The run explicitly reported complete_scan=false because the cap was reached; it does not prove complete history coverage. The full evidence and limitations are recorded in NOVA/knowledge_intelligence/QUALIFICATION-2026-12-21.md.
+
+The local CLI has not yet been run on a user's machine. A later commit isolates the live smoke step into a separate least-privilege job; that workflow-only hardening must pass CI independently before this live qualification is considered current for the branch head. It does not yet propagate source deletions or retention events into the local store. The current local SQLite file is not encrypted by this package, so this candidate must not be used as a durable archive for sensitive content until retention, deletion, local data protection, and recovery procedures are implemented and tested.
 
 Official API references:
 - Repository issue listing: https://docs.github.com/en/rest/issues/issues
@@ -227,10 +229,10 @@ AstroCrown-Web's development/nova-context-memory-optimization/ remains the compl
 | Semantic vector query path | Implemented for caller-supplied vectors |
 | Cross-domain graph retrieval | Implemented for explicit relations |
 | Source-neutral ingestion interface | Implemented |
-| Read-only GitHub issue/PR and comment adapter | Implemented; mocked tests qualified, live public-source smoke test being qualified in PR CI |
+| Read-only GitHub issue/PR and comment adapter | Mocked tests and bounded live public-source smoke passed; full scan not performed |
 | Local GitHub ingestion command and atomic checkpoints | Implemented; local execution not yet performed |
 | Manual public GitHub live-qualification workflow | Prepared; manual dispatch available after merge, not yet run |
-| Branch-specific live public-source CI smoke test | Added; awaiting first clean run with read-only Actions token |
+| Branch-specific live public-source CI smoke test | Passed once; now isolated in a dedicated least-privilege job, which requires requalification |
 | GitHub comment-to-parent knowledge relationships | Implemented for existing parent records |
 | GitHub source revision / supersession links | Implemented; historical records retained |
 | Source deletion/retention reconciliation | Not implemented |
