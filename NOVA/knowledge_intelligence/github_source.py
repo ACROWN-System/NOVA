@@ -332,6 +332,7 @@ class GitHubSourceAdapter:
         self.checkpoint_after: str | None = None
         self.complete_scan = False
         self._pending_relations: list[tuple[str, str, str, str]] = []
+        self._scan_ingested_at: str | None = None
 
     def _validated_next(self, url: str, expected_path: str) -> str:
         parsed = urlparse(url)
@@ -436,7 +437,7 @@ class GitHubSourceAdapter:
             source_uri=source_uri,
             source_revision=revision,
             observed_at=_iso(updated),
-            ingested_at=_iso(self.now_factory()),
+            ingested_at=self._scan_ingested_at or _iso(self.now_factory()),
             actor_ref=_actor_ref(user),
             domains=(self.domain,),
             projects=(self.repository_full_name,),
@@ -551,7 +552,7 @@ class GitHubSourceAdapter:
             source_uri=source_uri,
             source_revision=revision,
             observed_at=_iso(updated),
-            ingested_at=_iso(self.now_factory()),
+            ingested_at=self._scan_ingested_at or _iso(self.now_factory()),
             actor_ref=_actor_ref(user),
             domains=(self.domain,),
             projects=(self.repository_full_name,),
@@ -583,6 +584,11 @@ class GitHubSourceAdapter:
 
     def iter_records(self, checkpoint: str | None = None) -> Iterable[KnowledgeRecord]:
         prior = _parse_checkpoint(checkpoint, self.repository_full_name)
+        scan_started_at = self.now_factory()
+        if not isinstance(scan_started_at, datetime) or scan_started_at.tzinfo is None or scan_started_at.utcoffset() is None:
+            raise ValueError("now_factory must return a timezone-aware datetime.")
+        scan_started_at = scan_started_at.astimezone(timezone.utc)
+        self._scan_ingested_at = _iso(scan_started_at)
         next_streams = dict(prior)
         self.complete_scan = False
         self.checkpoint_after = checkpoint
@@ -610,12 +616,15 @@ class GitHubSourceAdapter:
                 else:
                     yield self._comment_record(item, review=True)
 
-            if complete and max_updated is not None:
+            if complete:
+                # If the stream was empty, advance to the scan start so it does
+                # not require a full-history scan on every subsequent run.
+                candidate = max_updated or scan_started_at
                 previous = _parse_iso(prior[stream_name], f"checkpoint {stream_name}") if stream_name in prior else None
-                if previous is None or max_updated > previous:
+                if previous is None or candidate > previous:
                     # Store the high-water mark. The overlap is subtracted only
                     # when building the next request, so the cursor still advances.
-                    next_streams[stream_name] = _iso(max_updated)
+                    next_streams[stream_name] = _iso(candidate)
 
         self.complete_scan = all_complete
         if all_complete:
