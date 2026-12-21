@@ -104,26 +104,39 @@ def select_response(
     rules: Iterable[ResponseRule],
     *,
     granted_scopes: Iterable[str],
-    authorised_authority_refs: Iterable[str],
-    approved_decision_refs: Iterable[str],
+    governance_resolver,
+    authority_mandates: Iterable,
+    approval_decisions: Iterable,
+    revocations: Iterable = (),
     now: datetime,
 ) -> ResponseDecision:
-    """Return an exact-match approved response, or fail closed to escalation.
+    """Return an exact-match response only after cryptographic governance resolution.
 
-    Authority/approval references must come from a separately verified
-    governance resolver. No fuzzy matching, inferred authority, generated
-    wording, or side effects occur here.
+    The resolver must validate a root-signed collective mandate, the quorum
+    specified in that mandate, distinct eligible approver signatures, the
+    exact immutable rule digest, validity windows, and signed revocations.
+    Caller-supplied reference sets are deliberately not accepted.
     """
     normalised_query = _normalise(query, "query", MAX_QUERY_BYTES)
     current = _aware(now, "now")
     scopes = _references(granted_scopes, "granted_scopes")
-    authorities = _references(authorised_authority_refs, "authorised_authority_refs")
-    approvals = _references(approved_decision_refs, "approved_decision_refs")
-    matches: list[ResponseRule] = []
+    if governance_resolver is None or not callable(getattr(governance_resolver, "resolve_rule", None)):
+        raise ValueError("governance_resolver must provide cryptographic resolve_rule().")
+    mandates = tuple(authority_mandates)
+    decisions = tuple(approval_decisions)
+    revocation_records = tuple(revocations)
+    matches: list[tuple[ResponseRule, object]] = []
     for rule in rules:
         if not isinstance(rule, ResponseRule):
             raise ValueError("rules must contain only ResponseRule instances.")
-        if rule.authority_ref not in authorities or rule.approval_ref not in approvals:
+        resolution = governance_resolver.resolve_rule(
+            rule,
+            mandates,
+            decisions,
+            revocations=revocation_records,
+            now=current,
+        )
+        if not resolution.authorised:
             continue
         if not set(rule.required_scopes).issubset(scopes):
             continue
@@ -132,24 +145,24 @@ def select_response(
         if rule.expires_at is not None and current >= rule.expires_at:
             continue
         if normalised_query in rule.trigger_phrases:
-            matches.append(rule)
+            matches.append((rule, resolution))
 
     if not matches:
         return ResponseDecision(
             "escalate",
-            reason="No exact-match rule has current scope, authority, and approval.",
+            reason="No exact-match rule has current scope and verified collective governance approval.",
         )
-    responses = {rule.response_text for rule in matches}
-    ids = tuple(sorted(rule.rule_id for rule in matches))
-    authority_ids = tuple(sorted({rule.authority_ref for rule in matches}))
-    approval_ids = tuple(sorted({rule.approval_ref for rule in matches}))
+    responses = {rule.response_text for rule, _ in matches}
+    ids = tuple(sorted(rule.rule_id for rule, _ in matches))
+    authority_ids = tuple(sorted({resolution.authority_ref for _, resolution in matches if resolution.authority_ref}))
+    approval_ids = tuple(sorted({resolution.approval_ref for _, resolution in matches if resolution.approval_ref}))
     if len(responses) != 1:
         return ResponseDecision(
             "escalate",
             rule_ids=ids,
             authority_refs=authority_ids,
             approval_refs=approval_ids,
-            reason="Conflicting authorised rules match the same query.",
+            reason="Conflicting cryptographically authorised rules match the same query.",
         )
     return ResponseDecision(
         "matched",
@@ -157,5 +170,5 @@ def select_response(
         rule_ids=ids,
         authority_refs=authority_ids,
         approval_refs=approval_ids,
-        reason="Exact approved response selected; wording is unchanged.",
+        reason="Exact approved response selected after collective governance verification; wording is unchanged.",
     )
