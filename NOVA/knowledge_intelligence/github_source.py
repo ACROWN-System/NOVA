@@ -343,6 +343,14 @@ class GitHubSourceAdapter:
             url = self._validated_next(urljoin(API_BASE, next_url), expected_path)
         return items, False
 
+    def _query_since(self, watermark: str | None) -> str | None:
+        if watermark is None:
+            return None
+        return _iso(
+            _parse_iso(watermark, "checkpoint watermark")
+            - timedelta(seconds=self.checkpoint_overlap_seconds)
+        )
+
     def _stream_params(self, since: str | None, *, issues: bool = False) -> dict[str, str]:
         params = {
             "per_page": "100",
@@ -537,9 +545,9 @@ class GitHubSourceAdapter:
         self.checkpoint_after = checkpoint
         self._pull_numbers: set[int] = set()
         streams = (
-            ("issues", "issues", self._stream_params(prior.get("issues"), issues=True)),
-            ("issue_comments", "issues/comments", self._stream_params(prior.get("issue_comments"))),
-            ("review_comments", "pulls/comments", self._stream_params(prior.get("review_comments"))),
+            ("issues", "issues", self._stream_params(self._query_since(prior.get("issues")), issues=True)),
+            ("issue_comments", "issues/comments", self._stream_params(self._query_since(prior.get("issue_comments")))),
+            ("review_comments", "pulls/comments", self._stream_params(self._query_since(prior.get("review_comments")))),
         )
         all_complete = True
         for stream_name, endpoint, params in streams:
@@ -559,10 +567,11 @@ class GitHubSourceAdapter:
                     yield self._comment_record(item, review=True)
 
             if complete and max_updated is not None:
-                candidate = max_updated - timedelta(seconds=self.checkpoint_overlap_seconds)
                 previous = _parse_iso(prior[stream_name], f"checkpoint {stream_name}") if stream_name in prior else None
-                if previous is None or candidate > previous:
-                    next_streams[stream_name] = _iso(candidate)
+                if previous is None or max_updated > previous:
+                    # Store the high-water mark. The overlap is subtracted only
+                    # when building the next request, so the cursor still advances.
+                    next_streams[stream_name] = _iso(max_updated)
 
         self.complete_scan = all_complete
         if all_complete:
