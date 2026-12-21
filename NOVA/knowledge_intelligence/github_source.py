@@ -74,7 +74,14 @@ class _SameHostRedirectHandler(HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         parsed = urlparse(newurl)
-        if parsed.scheme != "https" or parsed.hostname != "api.github.com":
+        if (
+            parsed.scheme != "https"
+            or parsed.hostname != "api.github.com"
+            or parsed.port not in (None, 443)
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.fragment
+        ):
             raise HTTPError(req.full_url, code, "Blocked non-GitHub API redirect", headers, fp)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
