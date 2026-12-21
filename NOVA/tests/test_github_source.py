@@ -232,7 +232,10 @@ class GitHubSourceAdapterTests(unittest.TestCase):
         list(adapter.iter_records(checkpoint))
 
         self.assertTrue(adapter.complete_scan)
-        self.assertEqual(json.loads(adapter.checkpoint_after)["streams"], json.loads(checkpoint)["streams"])
+        self.assertEqual(
+            json.loads(adapter.checkpoint_after)["streams"],
+            {name: "2026-12-21T12:00:00Z" for name in ("issues", "issue_comments", "review_comments")},
+        )
         for url in transport.requests:
             path = urlparse(url).path
             query = parse_qs(urlparse(url).query)
@@ -242,6 +245,15 @@ class GitHubSourceAdapterTests(unittest.TestCase):
                 self.assertEqual(query["since"], ["2026-12-20T10:55:00Z"])
             elif path.endswith("/pulls/comments"):
                 self.assertEqual(query["since"], ["2026-12-20T11:55:00Z"])
+
+    def test_empty_initial_streams_are_checkpointed_at_scan_start(self):
+        adapter = self.make_adapter()
+        list(adapter.iter_records())
+        checkpoint = json.loads(adapter.checkpoint_after)
+        self.assertEqual(
+            checkpoint["streams"],
+            {name: NOW for name in ("issues", "issue_comments", "review_comments")},
+        )
 
     def test_checkpoint_stores_high_watermark_and_applies_overlap_to_next_request(self):
         checkpoint = json.dumps(
