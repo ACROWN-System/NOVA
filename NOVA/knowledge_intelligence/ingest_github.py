@@ -5,6 +5,11 @@ and reports an incomplete scan; the saved cursor resumes the next page:
     python -m NOVA.knowledge_intelligence.ingest_github --repository OWNER/REPO \
         --database ./nova-knowledge.sqlite3 --checkpoint ./nova-github-checkpoint.json
 
+A page-capped run exits with status 2 after saving a safe continuation cursor.
+Run the same command again to resume. It exits with status 0 when all streams
+complete. A transport or parsing failure exits with status 1 and leaves the
+previous checkpoint untouched.
+
 Credentials are read only when UrllibGitHubTransport.from_environment() is
 explicitly called by this command. The module never writes to GitHub.
 """
@@ -19,7 +24,12 @@ import sys
 import tempfile
 from typing import Sequence
 
-from .github_source import GitHubAPIError, GitHubSourceAdapter, UrllibGitHubTransport
+from .github_source import (
+    MAX_CHECKPOINT_BYTES,
+    GitHubAPIError,
+    GitHubSourceAdapter,
+    UrllibGitHubTransport,
+)
 from .ingest import ingest_from_adapter
 from .store import SQLiteKnowledgeStore
 
@@ -29,9 +39,17 @@ def load_checkpoint(path: Path) -> str | None:
     if not path.exists():
         return None
     try:
+        if path.stat().st_size > MAX_CHECKPOINT_BYTES:
+            raise RuntimeError(
+                f"Checkpoint file exceeds the {MAX_CHECKPOINT_BYTES}-byte limit."
+            )
         content = path.read_text(encoding="utf-8")
     except OSError:
         raise RuntimeError("Checkpoint file could not be read.") from None
+    if len(content.encode("utf-8")) > MAX_CHECKPOINT_BYTES:
+        raise RuntimeError(
+            f"Checkpoint file exceeds the {MAX_CHECKPOINT_BYTES}-byte limit."
+        )
     if not content.strip():
         raise RuntimeError("Checkpoint file is empty; inspect it rather than silently restarting.")
     try:
@@ -40,11 +58,11 @@ def load_checkpoint(path: Path) -> str | None:
         raise RuntimeError("Checkpoint file does not contain valid JSON.") from None
     if not isinstance(parsed, dict):
         raise RuntimeError("Checkpoint file must contain a JSON object.")
-    return json.dumps(parsed, sort_keys=True, separators=(",", ":"))
+    return content
 
 
 def save_checkpoint(path: Path, checkpoint: str) -> None:
-    """Atomically replace the checkpoint file after a complete successful scan."""
+    """Atomically replace the checkpoint file after a safe ingestion batch."""
     try:
         parsed = json.loads(checkpoint)
     except (json.JSONDecodeError, RecursionError):
@@ -103,7 +121,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--max-pages-per-stream",
         type=int,
         default=20,
-        help="Maximum GitHub API pages per stream (default: 20). An incomplete scan does not advance the checkpoint.",
+        help="Maximum GitHub API pages per stream (default: 20). Page-capped scans save a continuation cursor without advancing the source watermark.",
     )
     parser.add_argument(
         "--timeout",
