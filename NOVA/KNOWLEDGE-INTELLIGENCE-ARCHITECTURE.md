@@ -229,8 +229,8 @@ AstroCrown-Web's development/nova-context-memory-optimization/ remains the compl
 | Source-neutral ingestion interface | Implemented |
 | Read-only GitHub issue/PR and comment adapter | Mocked tests and bounded live public-source smoke passed; full scan not performed |
 | Local GitHub ingestion command and atomic checkpoints | Implemented; local execution not yet performed |
-| Branch-specific live public-source CI smoke test | Passed, then passed again after least-privilege job isolation; 301 tests, 394 records, 210 relations, 0 writes |
-
+| Branch-specific live public-source CI smoke test | Passed after least-privilege isolation; latest qualification: 304 tests, 394 records, 210 relations, 0 writes |
+| Bounded record and graph metadata validation | Implemented; IDs, URLs, scopes, evidence references, and timestamps validated |
 | GitHub comment-to-parent knowledge relationships | Implemented for existing parent records |
 | GitHub source revision / supersession links | Implemented; historical records retained |
 | Source deletion/retention reconciliation | Not implemented |
