@@ -395,6 +395,8 @@ class HSIANGovernanceResolver:
             raise ValueError("trusted_keys must contain pinned TrustedGovernanceKey entries.")
         if len({x.key_id for x in keys}) != len(keys):
             raise ValueError("trusted key IDs must be unique.")
+        if len({x.public_key for x in keys}) != len(keys):
+            raise ValueError("trusted public keys must be unique; one key cannot represent multiple principals or roles.")
         self._keys = {x.key_id: x for x in keys}
         self._verifier = verifier
 
