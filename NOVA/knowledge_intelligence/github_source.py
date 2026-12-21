@@ -342,10 +342,11 @@ def _cursor_params(url: str) -> dict[str, str]:
 class GitHubSourceAdapter:
     """Read-only repository adapter with independent incremental stream cursors.
 
-    Checkpoints are JSON strings with independent watermarks for issues,
-    discussion comments and inline review comments. A short overlap is applied
-    to reduce boundary misses; record identities make repeated reads idempotent.
-    If any stream hits its page cap, the checkpoint is not advanced.
+    Checkpoints are versioned JSON strings with independent stream watermarks
+    and, when a page cap is reached, a validated continuation cursor. Incomplete
+    streams keep their prior watermark until the final page is ingested. A short
+    overlap reduces timestamp-boundary misses; record identities make repeated
+    reads idempotent. Schema-1 timestamp-only checkpoints remain supported.
     """
 
     source_platform = "github"
