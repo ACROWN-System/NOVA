@@ -317,11 +317,7 @@ def governance_revocations_digest(revocations: Iterable[GovernanceRevocation]) -
                 for sig in sorted(item.signatures, key=lambda value: (value.principal_id, value.key_id))
             ],
         })
-    records.sort(key=lambda value: (
-        value["statement"]["target_ref"],
-        value["statement"]["revoked_at"],
-        value["statement"]["reason_ref"],
-    ))
+    records.sort(key=_canonical)
     return hashlib.sha256(_canonical({"revocations": records})).hexdigest()
 
 
@@ -387,9 +383,18 @@ class HSIANGovernanceResolver:
     never becomes trusted merely by being present in that bundle.
     """
 
-    def __init__(self, trusted_keys: Iterable[TrustedGovernanceKey], verifier: SignatureVerifier):
+    def __init__(
+        self,
+        trusted_keys: Iterable[TrustedGovernanceKey],
+        verifier: SignatureVerifier,
+        *,
+        minimum_root_signatures: int,
+    ):
         if verifier is None or not callable(getattr(verifier, "verify", None)):
             raise TypeError("a cryptographic signature verifier is required.")
+        if type(minimum_root_signatures) is not int or minimum_root_signatures < 2:
+            raise ValueError("minimum_root_signatures must be an integer of at least 2.")
+        self.minimum_root_signatures = minimum_root_signatures
         keys = tuple(trusted_keys)
         if not keys or any(not isinstance(x, TrustedGovernanceKey) for x in keys):
             raise ValueError("trusted_keys must contain pinned TrustedGovernanceKey entries.")
@@ -446,8 +451,10 @@ class HSIANGovernanceResolver:
 
     def _verify_root_quorum(self, signatures: tuple[ApprovalSignature, ...],
                             message: bytes, now: datetime) -> tuple[str, ...]:
-        if len(signatures) < 2:
-            raise GovernanceResolutionError("two distinct governance-root signatures are required.")
+        if len(signatures) < self.minimum_root_signatures:
+            raise GovernanceResolutionError(
+                f"at least {self.minimum_root_signatures} distinct governance-root signatures are required."
+            )
         principals: set[str] = set()
         keys: set[str] = set()
         for item in signatures:
