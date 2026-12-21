@@ -105,7 +105,7 @@ NKR1 is the initial versioned compact JSON wire envelope for a knowledge record.
 
 Embeddings are retrieval representations. They are not the model's hidden thought states, and generating vectors does not itself perform reasoning.
 
-## 8. Initial implementation and scale boundary
+## 8. Initial implementation and $0 infrastructure boundary
 
 The initial core is dependency-free Python using the standard-library sqlite3 module:
 - SQLite records and relation tables;
@@ -120,7 +120,14 @@ The default store is in-memory for safe tests. A caller may supply a local SQLit
 
 The EmbeddingProvider is only an interface. No hosted embedding model is called by the core. No private record is sent to an external provider by default. A provider adapter must be explicitly selected, the dataset must be eligible for external processing, and budget/allowance and provider terms must be checked before any call.
 
-Do not depend on Cloudflare Vectorize under the current $0 constraint; its current product availability requires Workers Paid. Cloudflare Workers AI may be evaluated separately against the actual account, free allowance, credential health, data eligibility, and hard-stop budget before use. No paid upgrade, paid fallback, or automatic spillover is allowed.
+Current Cloudflare documentation lists Vectorize in both Workers Free and Workers Paid plans, with published Free allowances of 30 million queried vector dimensions per month, 5 million stored vector dimensions, and 100 indexes. The current Workers pricing page was updated 2026-12-21. Verify actual account-level availability and limits before adopting it; the initial implementation does not call Vectorize. Do not upgrade or use paid overages.
+
+Cloudflare Workers AI currently documents 10,000 Neurons per day on Workers Free; usage beyond that requires Workers Paid, and further Free-plan operations fail at the limit. The EmbeddingGemma 2 model documentation describes zero data retention, an 8,192-token context window, 128/256/512/768 output dimensions, and a unit price of $0.0017 per million input tokens (154 Neurons per million input tokens). It is a possible future embedding adapter, not a live dependency. Account credential health and data eligibility must be verified before any call. No automatic paid fallback or spillover is allowed.
+
+Official references:
+- Workers pricing and Vectorize availability: https://developers.cloudflare.com/workers/platform/pricing/
+- Workers AI daily free allocation: https://developers.cloudflare.com/workers-ai/platform/pricing/
+- EmbeddingGemma 2 model and dimensions: https://developers.cloudflare.com/workers-ai/models/embeddinggemma-2/
 
 ## 9. Source connector contract
 
@@ -144,7 +151,7 @@ The $0-first sequence is:
 1. deterministic local ingestion, indexing, relation handling, and tests;
 2. synthetic/local embedding vectors to test semantic ranking contracts;
 3. only then, a deliberately bounded embedding provider trial if the account's free allowance and credential state are verified;
-4. only after measured scale pressure, evaluate alternative free storage/index adapters.
+4. only after measured scale pressure, evaluate a free storage/index adapter based on current account-level availability.
 
 Never use a paid plan as a workaround. Stop at a provider's free limit; do not retry in a way that causes charges. Re-embed only when source content or embedding model/version changes. Cache and reuse unchanged embeddings. Keep model IDs and dimensions with every vector.
 
