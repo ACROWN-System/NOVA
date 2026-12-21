@@ -58,8 +58,6 @@ def _tags(values: Any, field: str, *, default: tuple[str, ...] = ()) -> tuple[st
         raise ValueError(f"{field} must be a collection of strings.")
     if len(values) > MAX_TAGS_PER_FIELD:
         raise ValueError(f"{field} exceeds the {MAX_TAGS_PER_FIELD}-tag limit.")
-    if len(values) > MAX_EVIDENCE_REFS:
-        raise ValueError(f"{field} exceeds the {MAX_EVIDENCE_REFS}-reference limit.")
     result: list[str] = []
     for value in values:
         item = _text(value, field)
@@ -76,10 +74,14 @@ def _references(values: Any, field: str) -> tuple[str, ...]:
         values = ()
     if not isinstance(values, (list, tuple, set, frozenset)):
         raise ValueError(f"{field} must be a collection of references.")
+    if len(values) > MAX_EVIDENCE_REFS:
+        raise ValueError(f"{field} exceeds the {MAX_EVIDENCE_REFS}-reference limit.")
     result: list[str] = []
     for value in values:
         item = _text(value, field)
         assert item is not None
+        if len(item.encode("utf-8")) > 4096:
+            raise ValueError(f"{field} references exceed the 4096-byte limit.")
         if "\n" in item or "\r" in item:
             raise ValueError(f"{field} references must not contain line breaks.")
         if item not in result:
