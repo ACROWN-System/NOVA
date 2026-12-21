@@ -128,4 +128,4 @@ The adapter does not yet propagate source deletions or retention events into the
 
 The PR CI includes a bounded, branch-specific read-only smoke test against the public NOVA repository. It runs only after the full deterministic test job succeeds, uses an ephemeral Actions token with read-only permissions, and uses temporary runner storage. It does not persist or upload the local database or source records.
 
-See [the recorded qualification evidence](QUALIFICATION-2026-12-21.md): 301 unit tests passed; the live two-page-per-stream check ingested 394 records and 210 relationships with zero GitHub write operations. The scan was deliberately partial (complete_scan=false), so it is not evidence of a full repository import.
+See [the recorded qualification evidence](QUALIFICATION-2026-12-21.md): the latest tested implementation passed 304 unit tests; the live two-page-per-stream check ingested 394 records and 210 relationships with zero GitHub write operations. The scan was deliberately partial (complete_scan=false), so it is not evidence of a full repository import.
