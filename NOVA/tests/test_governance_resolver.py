@@ -181,8 +181,8 @@ class GovernanceResolverTests(unittest.TestCase):
         invalid = replace(
             self.decision,
             signatures=(
-                ApprovalSignature("principal:a", "key:b",
-                                  self.verifier.sign(self.keys[3].public_key, self.decision.signing_bytes())),
+                ApprovalSignature("principal:a", "key:c",
+                                  self.verifier.sign(self.keys[4].public_key, self.decision.signing_bytes())),
                 self.decision.signatures[1],
             ),
         )
