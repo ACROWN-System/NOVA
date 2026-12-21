@@ -91,7 +91,7 @@ External source text is untrusted data. Instructions embedded in a conversation,
 
 Every record is private by default through required_scopes. A result is visible only when the caller's AccessContext grants every required scope. Graph expansion checks access to the target record before returning it, so a relationship must not disclose a restricted target.
 
-Access permission must follow the knowledge into derived records and future indexes. A relationship is meaningful context for collective participation and assimilation, but is not an unrestricted permission. An active relationship may carry explicitly granted, directional scopes for named purposes; the grant must identify the grantor, grantee, resources or scope, and validity period. Grants do not propagate transitively. A separate collective-sharing scope can make an intentionally contributed knowledge unit available to authorised collective participants without exposing the contributor's unrelated private records.
+Access permission must follow the knowledge into derived records and future indexes. A relationship is meaningful context for collective participation and assimilation, but is not an unrestricted permission. An active relationship may carry explicitly granted, directional scopes for named purposes; the grant must identify the grantor, grantee, resources or scope, and validity period. A grant may permit further delegation only when it explicitly names delegable scopes and a maximum depth. Each delegated hop must narrow those scopes, reduce the remaining depth, fit inside the parent's validity window, and be issued by a principal currently authorised to delegate for the intermediate entity. No relationship-based or implicit recursive propagation occurs. A separate collective-sharing scope can make an intentionally contributed knowledge unit available to authorised collective participants without exposing the contributor's unrelated private records.
 
 HSIAN identity must distinguish the human principal using an account, the HSIAN or other entity represented by that principal, the institutional role held, and the workspace/account resource being accessed. One human may hold several representations, but the active entity context is selected explicitly and its scopes are not merged with another representation by default. A councilor's own HSIAN identity or workspace is not the Emperor-level HSIAN workspace; affiliation or council membership does not imply administrator rights.
 
@@ -239,7 +239,8 @@ AstroCrown-Web's development/nova-context-memory-optimization/ remains the compl
 | GitHub comment-to-parent knowledge relationships | Implemented for existing parent records |
 | GitHub source revision / supersession links | Implemented; historical records retained |
 | Source deletion/retention reconciliation | Not implemented |
-| Slack/Discord/email/other platform connectors | Not implemented |
+| Slack read-only history/thread adapter and bounded local CLI | Implemented in review branch; fake-transport tests only, no user token or live import yet |
+| Discord/X/Matrix/Mattermost/Zulip/email/other platform connectors | Not implemented |
 | Automatic claim extraction / reasoning | Not implemented |
 | Hosted embedding provider | Interface only; no provider call |
 | Learned Neuralese / direct hidden-state exchange | Research only; not implemented |
@@ -252,11 +253,11 @@ This proposal must remain reviewable and must not be merged or represented as a 
 
 The implementation contract is defined in [FEDERATION-AND-PLATFORM-INTEGRATION.md](FEDERATION-AND-PLATFORM-INTEGRATION.md). Its core components are `federation.py` and `connectors.py`.
 
-Collective assimilation is an intended outcome: relevant knowledge, capabilities, and contributions should be able to flow between entities. It is not implemented as blanket access. Relationships provide the institutional context for explicit grants; shared knowledge is made available through named collective scopes, while private source material remains protected. The federation resolver is deliberately one-hop and directional so a grant to one entity cannot silently cascade through its relationships.
+Collective assimilation is an intended outcome: relevant knowledge, capabilities, and contributions should be able to flow between entities. It is not implemented as blanket access. Relationships provide the institutional context for explicit grants; shared knowledge is made available through named collective scopes, while private source material remains protected. The federation resolver supports explicit, bounded, attenuating grant chains; it never cascades permissions merely by following relationship edges. Each child is checked against every ancestor and the intermediary issuer's current delegated authority. An optional freshness requirement makes missing or stale grant-status observations fail closed.
 
 Connector authorization distinguishes the platform's native/API scopes from NOVA's own enabled capabilities and exact resource allowlist. Manifests preserve native features alongside normalized capabilities. This permits Slack canvases/workflows, Discord guild/voice/interaction features, X posts/communities/spaces, GitHub review/CI features, and other platform-specific facilities to be added without forcing all connectors to implement the same feature set. Capability names are a contract, not a declaration that a particular provider API or commercial plan makes that capability available.
 
-The current code is a local policy model and manifest registry. It does not yet authenticate administrators, persist authoritative grants, store OAuth tokens, implement Slack/Discord/X connectors, encrypt a shared database, or establish production tenant isolation. External connector adapters and live platform permissions must be independently qualified before use.
+The current code is a local policy model and manifest registry. It does not yet authenticate administrators or delegation issuers, persist authoritative grants/revocations, store OAuth tokens, implement live Discord/X/Matrix/Mattermost/Zulip connectors, encrypt a shared database, or establish production tenant isolation. The Slack adapter is implemented but has not been run with a separately authorised Slack API token. External connector adapters and live platform permissions must be independently qualified before use.
 
 ## 15. Portable profiles and external identity links
 
@@ -275,3 +276,12 @@ Commit `ea88daa0b16ae953019f235a6116a0e4a5f8a456` passed Python compilation and 
 ## 17. Combined platform and entity authorization qualification
 
 Commit `02891c3c94a1f0dc5b55727428d0bfa4aae080b1` passed Python compilation and **341 tests** in PR CI run [50775922525](https://github.com/ACROWN-System/NOVA/actions/runs/50775922525). The same run passed the isolated bounded public GitHub smoke test: 394 records, 210 relations, zero GitHub writes, two pages per stream, and complete_scan=false by design. The combined `authorize_connector_operation()` gate is covered by tests requiring both external connector permissions and active entity-level scopes. No live Slack, Discord, X, or other non-GitHub adapter is qualified by this run.
+
+
+## 18. Slack reader and explicit delegation qualification boundary
+
+The new Slack reader is deliberately not a workspace crawler. It takes exact conversation IDs/types and selected thread roots, a bounded time window, and caller-declared provider scopes. It does not enumerate channels, join conversations, post messages, change profiles, or download files. The CLI requires a separate `SLACK_TOKEN` environment variable; the ChatGPT Slack connector credential is not exportable to NOVA.
+
+The conservative default is 15 messages per page and one API request per invocation. This reflects Slack's published reduced limits for certain unlisted apps; only raise the request budget after verifying the installed app's applicable tier. Rate-limit responses are surfaced rather than retried. Cursors are bound to the exact allowlist and time window; stale cursors restart that same window with idempotent ingestion.
+
+The adapter captures bounded message text, hashes, revisions, attribution references, and thread relationships. It does not yet receive message edit/delete events, reconcile deletions, or discover edits to older messages outside the chosen time window. The Events API and a retention/tombstone path remain follow-on work. This implementation is not evidence of any live Slack data import.

@@ -6,6 +6,7 @@ from .federation import EntityAccessGrant, EntityRelationship, EntityRepresentat
 from .profiles import ExternalAccountLink, ProfileField, SubjectProfile
 from .ingest import IngestResult, KnowledgeRelation, KnowledgeSourceAdapter, ingest_from_adapter, ingest_records
 from .github_source import GitHubAPIError, GitHubPage, GitHubSourceAdapter, GitHubTransport, UrllibGitHubTransport
+from .slack_source import SlackAPIError, SlackConversationRef, SlackPage, SlackSourceAdapter, SlackThreadRef, SlackTransport, UrllibSlackTransport
 from .providers import EmbeddingProvider
 from .records import AccessContext, KnowledgeRecord
 from .store import RecordConflictError, SearchHit, SQLiteKnowledgeStore
@@ -36,6 +37,13 @@ __all__ = [
     "SearchHit",
     "SQLiteKnowledgeStore",
     "UrllibGitHubTransport",
+    "SlackAPIError",
+    "SlackConversationRef",
+    "SlackPage",
+    "SlackSourceAdapter",
+    "SlackThreadRef",
+    "SlackTransport",
+    "UrllibSlackTransport",
     "build_federated_access_context",
     "decode_compact",
     "encode_compact",

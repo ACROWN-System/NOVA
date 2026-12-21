@@ -179,7 +179,7 @@ Before enabling each connector:
 - test write operations separately from reads, with explicit confirmation for destructive actions;
 - measure API calls, storage, token use, latency, and maintenance burden.
 
-The Python resolver/manifest registry in this PR is a deterministic policy model, not a complete identity-proofing or production authorization service. It does not authenticate grant issuance, persist revocations, encrypt data, or provide a multi-tenant security boundary. Those remain required before shared production use.
+The Python resolver/manifest registry in this PR is a deterministic policy model, not a complete identity-proofing or production authorization service. It validates bounded parent-grant chains and active issuer representations, but does not itself authenticate grant issuance, persist revocations, encrypt data, or provide a multi-tenant security boundary. A caller must refresh/re-evaluate authority at the protected resource boundary; the in-memory resolver cannot prove that an externally sourced status snapshot is current unless the optional freshness check is supplied. Those controls remain required before shared production use.
 
 ## 9. Current implementation status
 
@@ -216,3 +216,16 @@ The implementation is review-only. No additional platform scopes were requested,
 - all explicitly required scopes in the acting entity's `AccessContext`.
 
 Both the connector authorization and entity authorization must pass. This helper is deterministic and unit-tested, but still assumes trusted code supplies the verified provider authorization and entity context. It does not itself validate OAuth tokens, authenticate a grant issuer, or persist authoritative grants/revocations.
+
+
+### Slack adapter implementation
+
+`SlackSourceAdapter` and `UrllibSlackTransport` are implemented in the package; `ingest_slack.py` is the explicit local CLI. The adapter reads only exact `SlackConversationRef` resources and individually selected `SlackThreadRef` roots. Supported types are public channel, private channel, one-to-one DM and group DM. The corresponding history scopes are `channels:history`, `groups:history`, `im:history`, and `mpim:history`. Private conversation access still depends on the authenticated token's own membership/visibility; a scope alone does not reveal every workspace DM.
+
+The reader requires an explicit `oldest` time bound, optionally `latest`, and exact provider scopes. It does not call `conversations.list`, auto-join, post, delete, change profiles, or download file bodies. It retains bounded message excerpts and hashes, edits as new revisions when observed, and thread-parent relations. The CLI stores a local SQLite copy and checkpoint; the database is not encrypted. Use the CLI only in a private local directory.
+
+Slack documents a reduced limit for certain unlisted apps of one request per minute and 15 objects per response for `conversations.history` / `conversations.replies`. The adapter defaults to one API request per invocation and 15 objects. It honours 429 by surfacing `Retry-After`, never loops or sleeps automatically. Raise the request budget only after verifying the installed app's applicable tier.
+
+The reader does not subscribe to the Events API and cannot reliably detect deletions or edits to old messages outside the selected time window. Deletion/retention reconciliation and event signature validation remain follow-on work.
+
+A separate Slack Web API token is required for local execution. The ChatGPT Slack integration credential is not available to this package. No live Slack ingestion has been performed by this implementation.

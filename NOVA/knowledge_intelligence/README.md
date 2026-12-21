@@ -9,6 +9,8 @@ This package is the source-independent implementation of the Global Knowledge In
 - store.py — SQLite records, relations, optional FTS5, stored vectors, hybrid retrieval, and bounded graph expansion.
 - ingest.py — source-neutral adapter contract and idempotent ingestion with checkpoint reporting.
 - github_source.py — read-only, incremental GitHub adapter for issues/PR summaries, issue comments, and inline PR review comments.
+- slack_source.py — read-only, resource-scoped Slack conversation and selected-thread adapter with bounded time windows.
+- ingest_slack.py — explicit local CLI for Slack imports; it never runs automatically.
 - providers.py — model-neutral interface for future embedding providers; it makes no network calls.
 - federation.py — entity representations, directed relationships, explicit access grants, and entity-specific access contexts.
 - connectors.py — platform capability manifests, exact resource allowlists, provider-scope checks, NOVA operation gates, expiry, and confirmation controls.
@@ -147,7 +149,7 @@ See [the federation and platform integration contract](../FEDERATION-AND-PLATFOR
 
 The design distinguishes the human principal, the HSIAN/entity represented, the institutional role, and the connected platform account/workspace. A single principal may hold multiple representations, but each request selects one acting entity and does not silently combine the scopes of other representations.
 
-Relationships support collective assimilation, but do not by themselves grant access. An active relationship can carry an explicit directional grant naming the scopes and validity period. Grants are one-hop and do not propagate transitively. Use named shared-collective scopes for deliberately contributed knowledge; do not copy private source content or links into broader scopes without an explicit disclosure decision.
+Relationships support collective assimilation, but do not by themselves grant access. An active relationship can carry an explicit directional grant naming the scopes and validity period. A grant may explicitly permit bounded delegation through further entities; every hop must narrow scope, decrease remaining delegation depth, fit within parent validity, and be issued by an authorised principal representing the intermediary. Relationship edges do not create implicit or recursive access. Use named shared-collective scopes for deliberately contributed knowledge; do not copy private source content or links into broader scopes without an explicit disclosure decision.
 
 Use `authorize_connector_operation()` as the combined action gate: the operation must pass both the external connector authorization and the acting entity's AccessContext. Connector authorization is deliberately layered:
 1. platform/provider scopes actually granted by the external service;
@@ -158,7 +160,7 @@ Use `authorize_connector_operation()` as the combined action gate: the operation
 
 A platform manifest can expose normalized capabilities and preserve native feature mappings. It is valid for platforms to support different capabilities. The manifest registry does not claim that a live adapter or provider permission exists; each adapter must document, request and qualify its own exact scopes.
 
-The current implementation is a policy/contract layer only. It does not persist grants, authenticate grant issuers, store tokens, or create live Slack, Discord, X, Matrix, Mattermost, Zulip or GitHub integrations. The connected Slack tool session is separate from the NOVA repository connector implementation.
+The current federation and connector objects are policy contracts; grant persistence, issuer authentication, token storage and production tenant isolation are still absent. The read-only Slack adapter and local CLI are now implemented, but have not been run with a separate Slack API token and do not import from the ChatGPT Slack connector session. Discord, X, Matrix, Mattermost and Zulip adapters remain unimplemented.
 
 
 ### Combined action authorization
@@ -185,3 +187,10 @@ The manifest and authorization must be constructed from verified provider scopes
 ## Latest combined authorization qualification
 
 The combined `authorize_connector_operation()` implementation at commit `02891c3c94a1f0dc5b55727428d0bfa4aae080b1` passed **341 tests** and the isolated bounded GitHub source smoke test in [PR CI run 50775922525](https://github.com/ACROWN-System/NOVA/actions/runs/50775922525). The live check reported 394 inserted records, 210 relationships, zero GitHub write operations, a two-page-per-stream cap, and complete_scan=false by design. Non-GitHub live adapters are not yet implemented or qualified.
+
+
+## Slack source adapter
+
+The adapter is an explicit, read-only source connector, not a general workspace export. It requires exact conversation references, a bounded time window, and provider scopes. It supports public channels, private channels, direct messages, group DMs and individually selected threads. Private source records remain `owner:private` by default.
+
+The Slack CLI uses a separate token supplied through `SLACK_TOKEN`; it does not access or export the ChatGPT Slack connector credential. It defaults to one API request per invocation and 15 messages per page. See [the federation and platform integration specification](../FEDERATION-AND-PLATFORM-INTEGRATION.md) for scopes, cursor, retention, and rate-limit constraints.
