@@ -370,14 +370,14 @@ class GitHubSourceAdapter:
             raise ValueError("GitHub pagination state has an invalid page number.") from exc
         if not next_page or not next_page.isdigit() or int(next_page) != expected_page:
             raise ValueError("GitHub pagination link does not identify the next sequential page.")
-        if next_params != current_params:
+        if any(key not in current_params or current_params[key] != value for key, value in next_params.items()):
             raise ValueError("GitHub pagination link changed the configured query scope.")
 
-        # GitHub sometimes emits /repositories/{numeric_id}/... in Link
-        # headers. Ignore that path after validating its shape; rebuild the URL
-        # against the owner/repository path fixed by this adapter.
-        next_params["page"] = next_page
-        return f"{API_BASE}{expected_path}?{urlencode(next_params)}"
+        # Retain the full original query scope even if GitHub omits an unchanged
+        # parameter from its Link URL. Only the validated sequential page moves.
+        # The numeric-repository path is ignored; the configured route is fixed.
+        current_params["page"] = next_page
+        return f"{API_BASE}{expected_path}?{urlencode(current_params)}"
 
     def _fetch_stream(
         self,
