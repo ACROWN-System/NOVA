@@ -37,7 +37,7 @@ class SlackTransportTests(unittest.TestCase):
             result = client.get("conversations.history", {"channel": "C123ABC456"})
 
         self.assertEqual(result.data["messages"], [])
-        self.assertEqual(seen["url"], "https://slack.com/api/conversations.history")
+        self.assertEqual(seen["url"], "https://slack.com/api/conversations.history?channel=C123ABC456")
         self.assertEqual(seen["method"], "GET")
         self.assertEqual(seen["headers"]["authorization"], "Bearer xoxp-secret-value")
         self.assertNotIn("xoxp-secret-value", seen["url"])

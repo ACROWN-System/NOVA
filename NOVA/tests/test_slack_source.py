@@ -232,7 +232,9 @@ class SlackSourceAdapterTests(unittest.TestCase):
         with self.assertRaises(SlackAPIError) as caught:
             list(adapter.iter_records())
         self.assertEqual(caught.exception.retry_after, "60")
-        self.assertEqual(adapter.checkpoint_after, None)
+        self.assertIsNotNone(adapter.checkpoint_after)
+        saved = json.loads(adapter.checkpoint_after)
+        self.assertIsNotNone(saved["last_request_at"])
         self.assertEqual(len(adapter.transport.requests), 1)
 
     def test_checkpoint_rejects_changed_allowlist_duplicate_keys_and_oversize(self):

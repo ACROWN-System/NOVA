@@ -104,6 +104,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=1,
         help="Requests per invocation. Keep at 1 unless Slack confirms a higher applicable tier for this app.",
     )
+    parser.add_argument(
+        "--minimum-request-interval-seconds",
+        type=float,
+        default=60.0,
+        help="Minimum interval across all invocations. Set to 0 only after verifying this app has Tier 3 access.",
+    )
     return parser
 
 
@@ -119,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     if _same_file(database, checkpoint):
         parser.error("Database and checkpoint paths must be different.")
 
+    adapter = None
     try:
         transport = UrllibSlackTransport.from_environment(args.token_env)
         adapter = SlackSourceAdapter(
@@ -130,6 +137,7 @@ def main(argv: list[str] | None = None) -> int:
             transport=transport,
             granted_provider_scopes=args.provider_scope,
             max_requests_per_run=args.max_requests,
+            minimum_request_interval_seconds=args.minimum_request_interval_seconds,
         )
         saved = load_checkpoint(checkpoint)
         with SQLiteKnowledgeStore(str(database)) as store:
@@ -145,6 +153,11 @@ def main(argv: list[str] | None = None) -> int:
         }, sort_keys=True))
         return 0 if result.complete_scan else 2
     except (OSError, RuntimeError, ValueError, PermissionError) as exc:
+        if adapter is not None and adapter.checkpoint_after is not None:
+            try:
+                save_checkpoint(checkpoint, adapter.checkpoint_after)
+            except (OSError, RuntimeError, ValueError):
+                pass
         print(f"Slack ingestion failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
 

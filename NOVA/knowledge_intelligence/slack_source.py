@@ -300,9 +300,10 @@ class SlackSourceAdapter:
     No workspace discovery or full-history scan occurs. The caller supplies a
     lower time bound and exact conversation/thread IDs. Incomplete scans save
     per-resource cursors; an expired cursor restarts that bounded resource
-    window and relies on idempotent records. The conservative default is one
-    Web API request per run, matching Slack's published reduced limit for
-    unlisted apps. No automatic retries or sleeps are performed.
+    window and relies on idempotent records. The conservative default enforces
+    at least 60 seconds between requests across CLI invocations and at most one
+    API request per run. A zero interval is only for an app whose Tier 3 status
+    has been independently verified. No automatic retries or sleeps occur.
     """
 
     source_platform = "slack"
@@ -317,6 +318,7 @@ class SlackSourceAdapter:
         threads: Iterable[SlackThreadRef] = (),
         latest: str | None = None,
         max_requests_per_run: int = 1,
+        minimum_request_interval_seconds: float = 60.0,
         page_size: int = DEFAULT_PAGE_SIZE,
         stored_text_limit: int = DEFAULT_TEXT_BYTES,
         excerpt_limit: int = DEFAULT_EXCERPT_BYTES,
@@ -345,6 +347,12 @@ class SlackSourceAdapter:
             raise ValueError("latest must be later than oldest.")
         if isinstance(max_requests_per_run, bool) or not isinstance(max_requests_per_run, int) or not 1 <= max_requests_per_run <= 100:
             raise ValueError("max_requests_per_run must be an integer between 1 and 100.")
+        if (
+            isinstance(minimum_request_interval_seconds, bool)
+            or not isinstance(minimum_request_interval_seconds, (int, float))
+            or not 0 <= minimum_request_interval_seconds <= 3600
+        ):
+            raise ValueError("minimum_request_interval_seconds must be between 0 and 3600.")
         if isinstance(page_size, bool) or not isinstance(page_size, int) or not 1 <= page_size <= 15:
             raise ValueError("page_size must be between 1 and 15 (the conservative Slack limit).")
         if isinstance(stored_text_limit, bool) or not isinstance(stored_text_limit, int) or not 1 <= stored_text_limit <= MAX_TEXT_BYTES:
@@ -371,6 +379,8 @@ class SlackSourceAdapter:
         self.transport = transport
         self.granted_provider_scopes = provider_scopes
         self.max_requests_per_run = max_requests_per_run
+        self.minimum_request_interval_seconds = float(minimum_request_interval_seconds)
+        self._last_request_at: str | None = None
         self.page_size = page_size
         self.stored_text_limit = stored_text_limit
         self.excerpt_limit = excerpt_limit
@@ -401,9 +411,11 @@ class SlackSourceAdapter:
             ],
         })
 
-    def _parse_checkpoint(self, checkpoint: str | None) -> tuple[set[str], dict[str, str]]:
+    def _parse_checkpoint(
+        self, checkpoint: str | None
+    ) -> tuple[set[str], dict[str, str], str | None]:
         if checkpoint is None:
-            return set(), {}
+            return set(), {}, None
         if not isinstance(checkpoint, str):
             raise ValueError("Slack checkpoint must be None or a non-empty JSON string.")
         if len(checkpoint.encode("utf-8")) > MAX_CHECKPOINT_BYTES:
@@ -416,16 +428,37 @@ class SlackSourceAdapter:
             raise
         except (json.JSONDecodeError, RecursionError):
             raise ValueError("Slack checkpoint is not valid JSON.") from None
+        if not isinstance(payload, dict):
+            raise ValueError("Slack checkpoint schema or allowlist does not match this adapter.")
+
+        schema_version = payload.get("schema_version")
+        if type(schema_version) is not int or schema_version not in {1, 2}:
+            raise ValueError("Slack checkpoint schema or allowlist does not match this adapter.")
+        expected_fields = (
+            {"schema_version", "resource_fingerprint", "completed", "cursors"}
+            if schema_version == 1
+            else {"schema_version", "resource_fingerprint", "completed", "cursors", "last_request_at"}
+        )
         if (
-            not isinstance(payload, dict)
-            or set(payload) != {"schema_version", "resource_fingerprint", "completed", "cursors"}
-            or type(payload.get("schema_version")) is not int
-            or payload["schema_version"] != 1
+            set(payload) != expected_fields
             or payload.get("resource_fingerprint") != self._resource_fingerprint
             or not isinstance(payload.get("completed"), list)
             or not isinstance(payload.get("cursors"), dict)
         ):
             raise ValueError("Slack checkpoint schema or allowlist does not match this adapter.")
+
+        last_request_at = payload.get("last_request_at") if schema_version == 2 else None
+        if last_request_at is not None:
+            if not isinstance(last_request_at, str) or not last_request_at.strip():
+                raise ValueError("Slack checkpoint last_request_at is invalid.")
+            try:
+                parsed_last = datetime.fromisoformat(last_request_at.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise ValueError("Slack checkpoint last_request_at is invalid.") from exc
+            if parsed_last.tzinfo is None or parsed_last.utcoffset() is None:
+                raise ValueError("Slack checkpoint last_request_at must include a timezone offset.")
+            last_request_at = parsed_last.astimezone(timezone.utc).isoformat()
+
         allowed_streams = self._stream_keys()
         completed = payload["completed"]
         if (
@@ -446,7 +479,37 @@ class SlackSourceAdapter:
             cursors[key] = value
         if set(completed) & set(cursors):
             raise ValueError("Slack checkpoint cannot mark a stream completed and resumable.")
-        return set(completed), cursors
+        return set(completed), cursors, last_request_at
+
+    def _checkpoint_json(
+        self,
+        completed: set[str],
+        cursors: dict[str, str],
+        last_request_at: str | None,
+    ) -> str:
+        value = json.dumps(
+            {
+                "schema_version": 2,
+                "resource_fingerprint": self._resource_fingerprint,
+                "completed": sorted(completed),
+                "cursors": cursors,
+                "last_request_at": last_request_at,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        if len(value.encode("utf-8")) > MAX_CHECKPOINT_BYTES:
+            raise ValueError("Slack checkpoint exceeds the configured byte limit.")
+        return value
+
+    def _cooldown_remaining(self, now: datetime) -> float:
+        if self.minimum_request_interval_seconds <= 0 or self._last_request_at is None:
+            return 0.0
+        previous = datetime.fromisoformat(self._last_request_at)
+        elapsed = (now - previous).total_seconds()
+        if elapsed < 0:
+            raise RuntimeError("Local clock moved behind the last Slack request; refusing to bypass the rate-limit guard.")
+        return max(0.0, self.minimum_request_interval_seconds - elapsed)
 
     def _stream_keys(self) -> tuple[str, ...]:
         history = [f"history:{ref.conversation_id}" for ref in self.conversations]
@@ -561,11 +624,12 @@ class SlackSourceAdapter:
             yield yield_record
 
     def iter_records(self, checkpoint: str | None = None) -> Iterable[KnowledgeRecord]:
-        completed, cursors = self._parse_checkpoint(checkpoint)
+        completed, cursors, last_request_at = self._parse_checkpoint(checkpoint)
         scan_started = self._now()
         self._scan_ingested_at = scan_started.isoformat()
         self._pending_relations = []
         self._pending_revisions = []
+        self._last_request_at = last_request_at
         requests_used = 0
         next_completed = set(completed)
         next_cursors = dict(cursors)
@@ -575,21 +639,38 @@ class SlackSourceAdapter:
         for ref in self.threads:
             all_streams.append((f"thread:{ref.conversation_id}:{ref.message_ts}", "conversations.replies", ref))
 
-        all_complete = True
+        self.complete_scan = False
+        self.checkpoint_after = self._checkpoint_json(
+            next_completed, next_cursors, self._last_request_at
+        )
         for stream_key, method, resource in all_streams:
             if stream_key in next_completed:
                 continue
             cursor = next_cursors.get(stream_key)
             if requests_used >= self.max_requests_per_run:
-                all_complete = False
                 break
 
-            # Slack cursors can expire. If an old cursor is invalid, replay the
-            # same bounded time window once; record IDs make this idempotent.
             restarted_invalid_cursor = False
             while requests_used < self.max_requests_per_run:
+                request_started = self._now()
+                remaining = self._cooldown_remaining(request_started)
+                if remaining > 0:
+                    if requests_used == 0:
+                        raise RuntimeError(
+                            "Slack request cooldown is active; retry after approximately "
+                            f"{int(remaining + 0.999)} seconds."
+                        )
+                    break
+
                 params = self._params(resource, cursor)
                 requests_used += 1
+                self._last_request_at = request_started.isoformat()
+                # Persist the request timestamp before making the network call.
+                # The CLI saves this checkpoint even on a transport/rate-limit
+                # exception, preventing immediate retry loops across invocations.
+                self.checkpoint_after = self._checkpoint_json(
+                    next_completed, next_cursors, self._last_request_at
+                )
                 try:
                     page = self.transport.get(method, params)
                 except SlackAPIError as exc:
@@ -597,43 +678,48 @@ class SlackSourceAdapter:
                         cursor = None
                         next_cursors.pop(stream_key, None)
                         restarted_invalid_cursor = True
+                        self.checkpoint_after = self._checkpoint_json(
+                            next_completed, next_cursors, self._last_request_at
+                        )
+                        if self.minimum_request_interval_seconds > 0:
+                            break
                         continue
                     raise
+
                 for record in self._process_page(resource.conversation_id, page):
                     yield record
+
                 metadata = page.data.get("response_metadata")
                 next_cursor = metadata.get("next_cursor") if isinstance(metadata, dict) else None
                 if isinstance(next_cursor, str) and next_cursor:
                     next_cursors[stream_key] = next_cursor
                     cursor = next_cursor
-                    all_complete = False
-                    if requests_used >= self.max_requests_per_run:
+                    self.checkpoint_after = self._checkpoint_json(
+                        next_completed, next_cursors, self._last_request_at
+                    )
+                    if (
+                        requests_used >= self.max_requests_per_run
+                        or self.minimum_request_interval_seconds > 0
+                    ):
                         break
                     continue
+
                 next_cursors.pop(stream_key, None)
                 next_completed.add(stream_key)
+                self.checkpoint_after = self._checkpoint_json(
+                    next_completed, next_cursors, self._last_request_at
+                )
                 break
-            if requests_used >= self.max_requests_per_run and stream_key not in next_completed:
-                all_complete = False
+
+            if stream_key not in next_completed:
                 break
 
         self.complete_scan = all(
             stream_key in next_completed for stream_key, _, _ in all_streams
         )
-        if not self.complete_scan:
-            all_complete = False
-        self.checkpoint_after = json.dumps(
-            {
-                "schema_version": 1,
-                "resource_fingerprint": self._resource_fingerprint,
-                "completed": sorted(next_completed),
-                "cursors": next_cursors,
-            },
-            sort_keys=True,
-            separators=(",", ":"),
+        self.checkpoint_after = self._checkpoint_json(
+            next_completed, next_cursors, self._last_request_at
         )
-        if len(self.checkpoint_after.encode("utf-8")) > MAX_CHECKPOINT_BYTES:
-            raise ValueError("Slack checkpoint exceeds the configured size limit.")
 
     def iter_relations(self, store) -> Iterable[KnowledgeRelation]:
         access = AccessContext(frozenset(
