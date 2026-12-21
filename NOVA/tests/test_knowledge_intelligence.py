@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timedelta
 
 from NOVA.knowledge_intelligence import (
     AccessContext,
@@ -237,8 +238,6 @@ class KnowledgeIntelligenceTests(unittest.TestCase):
 
 
     def test_identical_source_revision_is_idempotent_across_ingestion_times(self):
-        from datetime import timedelta
-
         first = make_record("same-source-revision")
         later_time = (datetime.fromisoformat(NOW) + timedelta(minutes=10)).isoformat()
         second_data = first.to_dict()
