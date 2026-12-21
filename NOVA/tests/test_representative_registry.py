@@ -10,8 +10,10 @@ from NOVA.knowledge_intelligence.governance import (
     ApprovalSignature,
     AuthorityMandate,
     GovernanceRevocation,
+    GovernanceStatusSnapshot,
     HSIANGovernanceResolver,
     TrustedGovernanceKey,
+    governance_revocations_digest,
     response_rule_digest,
 )
 from NOVA.knowledge_intelligence.local_store import SQLiteKnowledgeStore
@@ -80,6 +82,7 @@ def governance_bundle(rule):
         status="approved",
         issued_at=NOW - timedelta(minutes=5),
         expires_at=NOW + timedelta(days=2),
+        evidence_refs=("evidence:hsian:policy:1",),
         signatures=(
             ApprovalSignature("principal:a", "approver-a-key", b"0" * 64),
             ApprovalSignature("principal:b", "approver-b-key", b"0" * 64),
@@ -95,7 +98,27 @@ def governance_bundle(rule):
                               verifier.sign(keys[3].public_key, message)),
         ),
     )
-    return resolver, (mandate,), (decision,), verifier, keys
+    snapshot = signed_status_snapshot(())
+    return resolver, (mandate,), (decision,), snapshot, verifier, keys
+
+
+def signed_status_snapshot(revocations=()):
+    verifier = TestOnlySignatureVerifier()
+    snapshot = GovernanceStatusSnapshot(
+        snapshot_ref="snapshot:registry:governance",
+        issued_at=NOW - timedelta(seconds=60),
+        expires_at=NOW + timedelta(seconds=240),
+        revocations_digest=governance_revocations_digest(tuple(revocations)),
+        signatures=(
+            ApprovalSignature("principal:root", "root-key", b"0" * 64),
+            ApprovalSignature("principal:root-two", "root-two-key", b"0" * 64),
+        ),
+    )
+    message = snapshot.signing_bytes()
+    return replace(snapshot, signatures=(
+        ApprovalSignature("principal:root", "root-key", verifier.sign(b"R" * 32, message)),
+        ApprovalSignature("principal:root-two", "root-two-key", verifier.sign(b"S" * 32, message)),
+    ))
 
 
 def signed_revocation(target_ref, reason_ref):
@@ -138,12 +161,13 @@ class RepresentativeRegistryTests(unittest.TestCase):
             governance_resolver=resolver,
             authority_mandates=mandates,
             approval_decisions=decisions,
+            status_snapshot=snapshot,
         )
-        return overlaps, resolver, verifier, keys
+        return overlaps, resolver, snapshot, verifier, keys
 
     def test_register_requires_cryptographically_verified_collective_evidence(self):
         item = make_rule()
-        resolver, mandates, decisions, _, _ = governance_bundle(item)
+        resolver, mandates, decisions, snapshot, _, _ = governance_bundle(item)
         with self.assertRaises(RuleRegistryError):
             self.registry.register(
                 item,
@@ -152,6 +176,7 @@ class RepresentativeRegistryTests(unittest.TestCase):
                 governance_resolver=resolver,
                 authority_mandates=(),
                 approval_decisions=decisions,
+                status_snapshot=snapshot,
             )
         self.assertEqual(self.registry.active_rules(), ())
 
@@ -171,12 +196,12 @@ class RepresentativeRegistryTests(unittest.TestCase):
     def test_duplicate_rule_id_cannot_be_replaced(self):
         self.register()
         changed = make_rule(answer="Changed answer.")
-        resolver, mandates, decisions, _, _ = governance_bundle(changed)
+        resolver, mandates, decisions, snapshot, _, _ = governance_bundle(changed)
         with self.assertRaises(RuleRegistryError):
             self.registry.register(
                 changed, recorded_at=NOW, actor_ref="process:governance-registry",
                 governance_resolver=resolver, authority_mandates=mandates,
-                approval_decisions=decisions,
+                approval_decisions=decisions, status_snapshot=snapshot,
             )
 
     def test_overlapping_triggers_are_reported_not_silently_resolved(self):
@@ -186,11 +211,12 @@ class RepresentativeRegistryTests(unittest.TestCase):
         self.assertEqual(len(self.registry.active_rules()), 2)
 
     def test_revocation_requires_a_valid_root_signature_and_removes_active_rule(self):
-        _, resolver, _, _ = self.register()
+        _, resolver, _, _, _ = self.register()
         revocation = signed_revocation("rule-one", "decision:revoke:one")
         self.registry.revoke(
             "rule-one", recorded_at=NOW, actor_ref="process:governance-registry",
             governance_resolver=resolver, revocation=revocation,
+            status_snapshot=snapshot, revocations=(revocation,),
         )
         self.assertEqual(self.registry.status("rule-one"), "revoked")
         self.assertEqual(self.registry.active_rules(), ())
@@ -200,7 +226,7 @@ class RepresentativeRegistryTests(unittest.TestCase):
         )
 
     def test_forged_revocation_cannot_change_registry_state(self):
-        _, resolver, _, _ = self.register()
+        _, resolver, _, _, _ = self.register()
         revocation = signed_revocation("rule-one", "decision:revoke:forged")
         invalid = replace(revocation, signatures=(
             ApprovalSignature("principal:root", "root-key", b"X" * 64),
@@ -214,24 +240,27 @@ class RepresentativeRegistryTests(unittest.TestCase):
         self.assertEqual(self.registry.status("rule-one"), "active")
 
     def test_revocation_must_target_the_rule_or_its_decision(self):
-        _, resolver, _, _ = self.register()
+        _, resolver, _, _, _ = self.register()
         wrong = signed_revocation("another-rule", "decision:revoke:wrong")
         with self.assertRaises(RuleRegistryError):
             self.registry.revoke(
                 "rule-one", recorded_at=NOW, actor_ref="process:governance-registry",
                 governance_resolver=resolver, revocation=wrong,
+                status_snapshot=snapshot, revocations=(wrong,),
             )
         self.assertEqual(self.registry.status("rule-one"), "active")
 
     def test_supersession_requires_a_signed_root_revocation_and_approved_replacement(self):
         self.register()
         self.register(make_rule("rule-two", "hello again", "Hello again.", "decision-two"))
-        resolver, _, _, _, _ = governance_bundle(make_rule())
+        resolver, _, _, _, _, _ = governance_bundle(make_rule())
         revocation = signed_revocation("rule-one", "decision:supersede:one")
+        snapshot = signed_status_snapshot((revocation,))
         self.registry.supersede(
             "rule-one", "rule-two", recorded_at=NOW,
             actor_ref="process:governance-registry",
             governance_resolver=resolver, revocation=revocation,
+            status_snapshot=snapshot, revocations=(revocation,),
         )
         self.assertEqual(self.registry.status("rule-one"), "superseded")
         self.assertEqual(self.registry.status("rule-two"), "active")
@@ -239,12 +268,14 @@ class RepresentativeRegistryTests(unittest.TestCase):
         self.assertEqual(self.registry.events("rule-one")[-1]["event_type"], "superseded")
 
     def test_only_active_rule_can_be_revoked_or_superseded(self):
-        _, resolver, _, _ = self.register()
+        _, resolver, _, _, _ = self.register()
         revocation = signed_revocation("missing", "decision:revoke:missing")
+        snapshot = signed_status_snapshot((revocation,))
         with self.assertRaises(RuleRegistryError):
             self.registry.revoke(
                 "missing", recorded_at=NOW, actor_ref="process:governance-registry",
                 governance_resolver=resolver, revocation=revocation,
+                status_snapshot=snapshot, revocations=(revocation,),
             )
 
     def test_audit_events_reject_updates_and_deletes(self):
