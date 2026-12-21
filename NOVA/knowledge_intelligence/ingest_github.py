@@ -1,6 +1,7 @@
 """Command-line runner for explicit, read-only GitHub knowledge ingestion.
 
-Run from the repository root:
+Run from the repository root. Repeat the same command when it exits with status 2
+and reports an incomplete scan; the saved cursor resumes the next page:
     python -m NOVA.knowledge_intelligence.ingest_github --repository OWNER/REPO \
         --database ./nova-knowledge.sqlite3 --checkpoint ./nova-github-checkpoint.json
 
