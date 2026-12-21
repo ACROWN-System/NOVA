@@ -361,18 +361,35 @@ class GitHubSourceAdapter:
         if any(len(values) != 1 for values in (*current_query.values(), *next_query.values())):
             raise ValueError("GitHub pagination link contains duplicate query parameters.")
 
-        pagination_keys = {"page", "after", "before"}
         current_params = {key: values[0] for key, values in current_query.items()}
         next_params = {key: values[0] for key, values in next_query.items()}
-        current_cursors = {key: current_params[key] for key in pagination_keys if key in current_params}
-        next_cursors = {key: next_params[key] for key in pagination_keys if key in next_params}
-        if len(next_cursors) != 1:
-            raise ValueError("GitHub next-page link must contain exactly one supported pagination cursor.")
+        page_cursor_keys = {"page", "after", "before"}
+        next_page_cursors = {key: next_params[key] for key in page_cursor_keys if key in next_params}
 
-        # Non-cursor query scope must be preserved. Omitted parameters are
-        # retained from the current request; unexpected or modified filters fail closed.
-        current_scope = {key: value for key, value in current_params.items() if key not in pagination_keys}
-        next_scope = {key: value for key, value in next_params.items() if key not in pagination_keys}
+        # Most endpoints use page/after/before. Some REST endpoints use since
+        # itself as a cursor. If page-style cursor is present, since remains an
+        # ordinary filter and must not change. Otherwise an advancing ISO since
+        # value is accepted as the endpoint's pagination cursor.
+        if len(next_page_cursors) > 1:
+            raise ValueError("GitHub next-page link contains conflicting pagination cursors.")
+        if next_page_cursors:
+            cursor_kind, cursor_value = next(iter(next_page_cursors.items()))
+            pagination_keys = page_cursor_keys
+        elif "since" in next_params and next_params["since"] != current_params.get("since"):
+            cursor_kind = "since"
+            cursor_value = next_params["since"]
+            pagination_keys = page_cursor_keys | {"since"}
+        else:
+            raise ValueError("GitHub next-page link must contain an advancing supported pagination cursor.")
+
+        current_scope = {
+            key: value for key, value in current_params.items()
+            if key not in pagination_keys
+        }
+        next_scope = {
+            key: value for key, value in next_params.items()
+            if key not in pagination_keys
+        }
         changed_keys = sorted(
             key for key, value in next_scope.items()
             if key not in current_scope or current_scope[key] != value
@@ -383,25 +400,29 @@ class GitHubSourceAdapter:
                 f"(unexpected or changed parameter names: {', '.join(changed_keys)})."
             )
 
-        cursor_kind, cursor_value = next(iter(next_cursors.items()))
         if not cursor_value:
             raise ValueError("GitHub next-page link contains an empty pagination cursor.")
         if cursor_kind == "page":
-            current_page = current_cursors.get("page", "1")
+            current_page = current_params.get("page", "1")
             try:
                 expected_page = int(current_page) + 1
             except ValueError as exc:
                 raise ValueError("GitHub pagination state has an invalid page number.") from exc
             if not cursor_value.isdigit() or int(cursor_value) != expected_page:
                 raise ValueError("GitHub pagination link does not identify the next sequential page.")
-        elif cursor_value == current_cursors.get(cursor_kind):
+        elif cursor_kind == "since":
+            next_since = _parse_iso(cursor_value, "GitHub pagination since cursor")
+            current_since = current_params.get("since")
+            if current_since and next_since <= _parse_iso(current_since, "current since cursor"):
+                raise ValueError("GitHub pagination since cursor did not advance.")
+        elif cursor_value == current_params.get(cursor_kind):
             raise ValueError("GitHub pagination link did not advance its cursor.")
 
-        # GitHub can emit /repositories/{numeric_id}/... and opaque after/before
-        # cursors. Ignore the returned path and rebuild it against this adapter's
+        # GitHub can emit /repositories/{numeric_id}/... and opaque cursors.
+        # Ignore the returned path and rebuild it against this adapter's
         # configured owner/repository endpoint.
         request_params = dict(current_scope)
-        request_params.update(next_cursors)
+        request_params.update({cursor_kind: cursor_value})
         return f"{API_BASE}{expected_path}?{urlencode(request_params)}"
 
     def _fetch_stream(
