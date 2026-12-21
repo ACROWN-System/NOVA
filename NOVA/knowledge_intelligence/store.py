@@ -170,6 +170,19 @@ class SQLiteKnowledgeStore:
             raise ValueError(f"predicate must be one of: {', '.join(sorted(RELATIONS))}.")
         if not all(isinstance(v, str) and v.strip() for v in (source_id, target_id, source_uri, created_at)):
             raise ValueError("relation endpoints, source_uri and created_at must be non-empty strings.")
+        if source_id == target_id:
+            raise ValueError("relation source and target must be different records.")
+        if len(source_id.encode("utf-8")) > 512 or len(target_id.encode("utf-8")) > 512:
+            raise ValueError("relation endpoint identifiers exceed the 512-byte limit.")
+        if len(source_uri.encode("utf-8")) > 4096:
+            raise ValueError("relation source_uri exceeds the 4096-byte limit.")
+        try:
+            parsed_created_at = datetime.fromisoformat(created_at.strip().replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("relation created_at must be an ISO-8601 timestamp.") from exc
+        if parsed_created_at.tzinfo is None or parsed_created_at.utcoffset() is None:
+            raise ValueError("relation created_at must include a timezone offset.")
+        normalized_created_at = parsed_created_at.isoformat()
         if self._db.execute("SELECT 1 FROM records WHERE record_id = ?", (source_id,)).fetchone() is None:
             raise ValueError(f"unknown source record: {source_id}")
         if self._db.execute("SELECT 1 FROM records WHERE record_id = ?", (target_id,)).fetchone() is None:
@@ -177,7 +190,7 @@ class SQLiteKnowledgeStore:
         with self._db:
             cursor = self._db.execute(
                 "INSERT OR IGNORE INTO relations(source_id, predicate, target_id, source_uri, created_at) VALUES (?, ?, ?, ?, ?)",
-                (source_id, predicate, target_id, source_uri, created_at),
+                (source_id, predicate, target_id, source_uri.strip(), normalized_created_at),
             )
         return cursor.rowcount > 0
 
