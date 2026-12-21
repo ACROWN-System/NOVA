@@ -214,6 +214,37 @@ class GitHubSourceAdapterTests(unittest.TestCase):
         ))
         self.assertTrue(adapter.complete_scan)
 
+    def test_after_and_page_cursors_are_validated_and_preserved_together(self):
+        first_next = (
+            "https://api.github.com/repositories/1324014526/issues"
+            "?state=all&sort=updated&direction=asc&per_page=100&after=cursor-one&page=2"
+        )
+        second_next = (
+            "https://api.github.com/repositories/1324014526/issues"
+            "?state=all&sort=updated&direction=asc&per_page=100&after=cursor-two&page=3"
+        )
+        routes = {
+            ("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage(
+                [issue(1)], {"link": f'<{first_next}>; rel="next"'}
+            ),
+            ("/repos/ACROWN-System/NOVA/issues", 2): GitHubPage(
+                [issue(2)], {"link": f'<{second_next}>; rel="next"'}
+            ),
+            ("/repos/ACROWN-System/NOVA/issues", 3): GitHubPage([issue(3)], {}),
+        }
+        transport = FakeTransport(routes)
+        adapter = self.make_adapter(routes, max_pages_per_stream=3)
+        adapter.transport = transport
+
+        records = list(adapter.iter_records())
+
+        self.assertEqual([r.payload["number"] for r in records if r.kind == "issue"], [1, 2, 3])
+        issue_requests = [url for url in transport.requests if urlparse(url).path.endswith("/issues")]
+        self.assertEqual(parse_qs(urlparse(issue_requests[1]).query)["after"], ["cursor-one"])
+        self.assertEqual(parse_qs(urlparse(issue_requests[1]).query)["page"], ["2"])
+        self.assertEqual(parse_qs(urlparse(issue_requests[2]).query)["after"], ["cursor-two"])
+        self.assertEqual(parse_qs(urlparse(issue_requests[2]).query)["page"], ["3"])
+
     def test_opaque_after_cursor_is_supported_and_kept_within_configured_repository(self):
         first_next = (
             "https://api.github.com/repositories/1324014526/issues"
