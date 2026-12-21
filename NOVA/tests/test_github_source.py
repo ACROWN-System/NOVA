@@ -178,6 +178,33 @@ class GitHubSourceAdapterTests(unittest.TestCase):
         )
         self.assertTrue(adapter.complete_scan)
 
+    def test_canonical_numeric_repository_pagination_is_rebuilt_to_configured_path(self):
+        canonical_next = (
+            "https://api.github.com/repositories/1324014526/issues"
+            "?state=all&sort=updated&direction=asc&per_page=100&page=2"
+        )
+        routes = {
+            ("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage(
+                [issue(1)],
+                {"link": f'<{canonical_next}>; rel="next"'},
+            ),
+            ("/repos/ACROWN-System/NOVA/issues", 2): GitHubPage([issue(2)], {}),
+        }
+        transport = FakeTransport(routes)
+        adapter = self.make_adapter()
+        adapter.transport = transport
+
+        records = list(adapter.iter_records())
+
+        issue_records = [record for record in records if record.kind == "issue"]
+        self.assertEqual([record.payload["number"] for record in issue_records], [1, 2])
+        self.assertTrue(all(
+            urlparse(url).path == "/repos/ACROWN-System/NOVA/issues"
+            for url in transport.requests
+            if urlparse(url).path.endswith("/issues")
+        ))
+        self.assertTrue(adapter.complete_scan)
+
     def test_rejects_foreign_pagination_host_before_following_it(self):
         routes = {
             ("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage(
