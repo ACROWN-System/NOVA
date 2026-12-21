@@ -272,6 +272,26 @@ class KnowledgeIntelligenceTests(unittest.TestCase):
         self.assertTrue(self.store.put_record(first))
         self.assertFalse(self.store.put_record(second))
 
+    def test_record_payload_is_deeply_immutable(self):
+        source_payload = {
+            "mechanism": "stable",
+            "nested": {"items": ["one", "two"]},
+        }
+        record = make_record("deep-immutable", payload=source_payload)
+        source_payload["nested"]["items"].append("changed-after-construction")
+
+        self.assertEqual(record.payload["nested"]["items"], ("one", "two"))
+        with self.assertRaises(TypeError):
+            record.payload["nested"]["new"] = "mutated"
+        with self.assertRaises(AttributeError):
+            record.payload["nested"]["items"].append("mutated")
+
+        exported = record.to_dict()
+        exported["payload"]["nested"]["items"].append("export-copy-only")
+        self.assertEqual(record.payload["nested"]["items"], ("one", "two"))
+        round_trip = decode_compact(encode_compact(record))
+        self.assertEqual(round_trip.fingerprint, record.fingerprint)
+
     def test_record_fingerprint_changes_when_source_revision_or_payload_changes(self):
         original = make_record("revision-sensitive")
         changed_payload = make_record(
