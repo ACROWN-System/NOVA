@@ -143,7 +143,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             result = ingest_from_adapter(adapter, store, checkpoint=checkpoint)
 
         checkpoint_saved = False
-        if result.complete_scan is True and result.checkpoint_after is not None:
+        if result.checkpoint_after is not None:
             save_checkpoint(args.checkpoint, result.checkpoint_after)
             checkpoint_saved = True
 
