@@ -54,7 +54,7 @@ class GovernanceResolverTests(unittest.TestCase):
             TrustedGovernanceKey("key:b", "principal:b", "approver", b"B" * 32),
             TrustedGovernanceKey("key:c", "principal:c", "approver", b"C" * 32),
         )
-        self.resolver = HSIANGovernanceResolver(self.keys, self.verifier)
+        self.resolver = HSIANGovernanceResolver(self.keys, self.verifier, minimum_root_signatures=2)
         self.rule = make_rule()
         mandate = AuthorityMandate(
             authority_ref=self.rule.authority_ref,
@@ -320,7 +320,7 @@ class GovernanceResolverTests(unittest.TestCase):
         self.assertIn("outside its short validity window", result.reason)
 
     def test_only_pinned_root_keys_can_verify_mandates(self):
-        approvers_only = HSIANGovernanceResolver(self.keys[2:], self.verifier)
+        approvers_only = HSIANGovernanceResolver(self.keys[2:], self.verifier, minimum_root_signatures=2)
         result = approvers_only.resolve_rule(
             self.rule, (self.mandate,), (self.decision,),
             status_snapshot=self.make_snapshot(), now=NOW
@@ -331,7 +331,7 @@ class GovernanceResolverTests(unittest.TestCase):
     def test_trust_anchor_key_expiry_disables_its_authority(self):
         expired_root = replace(self.keys[0], expires_at=NOW - timedelta(seconds=1))
         expired_root_two = replace(self.keys[1], expires_at=NOW - timedelta(seconds=1))
-        resolver = HSIANGovernanceResolver((expired_root, expired_root_two, *self.keys[2:]), self.verifier)
+        resolver = HSIANGovernanceResolver((expired_root, expired_root_two, *self.keys[2:]), self.verifier, minimum_root_signatures=2)
         result = resolver.resolve_rule(
             self.rule, (self.mandate,), (self.decision,),
             status_snapshot=self.make_snapshot(), now=NOW
@@ -344,11 +344,11 @@ class GovernanceResolverTests(unittest.TestCase):
             "key:root-alias", "principal:root-two", "root", self.keys[0].public_key
         )
         with self.assertRaisesRegex(ValueError, "public keys must be unique"):
-            HSIANGovernanceResolver((*self.keys, duplicate), self.verifier)
+            HSIANGovernanceResolver((*self.keys, duplicate), self.verifier, minimum_root_signatures=2)
 
     def test_missing_verifier_is_rejected_at_construction(self):
         with self.assertRaises(TypeError):
-            HSIANGovernanceResolver(self.keys, None)
+            HSIANGovernanceResolver(self.keys, None, minimum_root_signatures=2)
 
     def test_mandate_requires_at_least_two_eligible_approvers(self):
         with self.assertRaises(ValueError):
