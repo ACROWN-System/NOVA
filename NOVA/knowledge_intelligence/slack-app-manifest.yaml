@@ -1,0 +1,10 @@
+display_information:
+  name: NOVA Local Knowledge
+  description: Read-only local indexing of selected Slack direct messages and group DMs.
+oauth_config:
+  scopes:
+    user:
+      - im:read
+      - mpim:read
+      - im:history
+      - mpim:history

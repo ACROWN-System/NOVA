@@ -37,21 +37,35 @@ for sensitive private conversations without separately protecting the storage vo
 NOVA needs its own Slack API user token. The Slack connection already available inside
 ChatGPT is not exportable and cannot be reused by the local NOVA process.
 
+Use the supplied manifest so the scope list is exact:
+
+`NOVA/knowledge_intelligence/slack-app-manifest.yaml`
+
 In the Slack browser on the same desktop:
 
-1. Open the [Slack API app dashboard](https://api.slack.com/apps) and create an app
-   for the workspace that contains the conversations you intend to use.
-2. Open **OAuth & Permissions**.
-3. Under **User Token Scopes** (not only Bot Token Scopes), add the read-only scopes
-   required for the intended conversation types:
-   - `im:read` — discover one-to-one DM conversation IDs.
-   - `mpim:read` — discover group-DM conversation IDs.
-   - `im:history` — read messages in permitted one-to-one DMs.
-   - `mpim:history` — read messages in permitted group DMs.
-4. Install or reinstall the app to the workspace and approve the requested scopes.
-   Slack issues user tokens for an authorising workspace member. A user token normally
-   starts with `xoxp-`; a bot token starts with `xoxb-`. NOVA's DM commands require
-   a user token, because the user token represents your own membership and access.
+1. Open the [Slack API app dashboard](https://api.slack.com/apps), choose **Create New App**,
+   then choose **From an app manifest**.
+2. Select the workspace that contains the conversations you intend to use.
+3. Paste the complete contents of `slack-app-manifest.yaml`, review the requested
+   permissions, and create the app.
+4. Open **OAuth & Permissions**, then install the app to the workspace (or reinstall
+   after any scope change) and approve the requested user permissions.
+5. In the app's OAuth section, copy the **User OAuth Token**. It normally starts with
+   `xoxp-`; do not copy a Bot User OAuth Token (`xoxb-`). NOVA's DM commands require
+   the user token, because it represents the authorised member's own workspace access.
+
+The manifest requests only these read scopes, under `oauth_config.scopes.user`:
+- `im:read` — discover one-to-one DM conversation IDs.
+- `mpim:read` — discover group-DM conversation IDs.
+- `im:history` — read messages in permitted one-to-one DMs.
+- `mpim:history` — read messages in permitted group DMs.
+
+It defines no bot scopes, message-writing scopes, admin scopes, Events API subscriptions,
+Request URL, or public webhook. The user token's Slack permissions cover DMs the
+authorising member belongs to; this is the platform permission boundary. NOVA's local
+importer applies a narrower second boundary and reads only the exact conversation IDs
+you supply on the command line. A relationship or profile link does not expand that
+selected list.
 
 The app does not need message-writing scopes for this workflow. Do not add
 `chat:write`, file-write, admin, or profile-write scopes for DM discovery/import.
