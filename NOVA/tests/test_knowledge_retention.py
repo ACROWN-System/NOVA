@@ -43,7 +43,7 @@ class KnowledgeRetentionTests(unittest.TestCase):
 
     def test_expired_records_are_hidden_from_all_retrieval_paths(self):
         with SQLiteKnowledgeStore() as store:
-            expired=record("expired","2026-12-21T11:59:59Z")
+            expired=record("expired","2026-12-20T11:59:59Z")
             live=record("live")
             store.put_record(expired); store.put_record(live)
             store.add_embedding(expired.record_id,"test-model",[1.0,0.0])
