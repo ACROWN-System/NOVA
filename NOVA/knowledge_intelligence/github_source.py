@@ -25,7 +25,7 @@ from .records import AccessContext, KnowledgeRecord
 
 API_BASE = "https://api.github.com"
 API_VERSION = "2026-03-10"
-CHECKPOINT_SCHEMA = 1
+CHECKPOINT_SCHEMA = 2
 DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 _LINK_RE = re.compile(r'<([^>]+)>\s*;\s*rel="([^"]+)"', re.IGNORECASE)
 _REPO_PART_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
