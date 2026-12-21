@@ -11,7 +11,7 @@ import json
 import sqlite3
 from typing import Iterable
 
-from .governance import GovernanceRevocation, HSIANGovernanceResolver
+from .governance import GovernanceRevocation, GovernanceStatusSnapshot, HSIANGovernanceResolver
 from .representative import ResponseRule, _aware
 
 
@@ -118,6 +118,7 @@ class SQLiteResponseRuleRegistry:
         governance_resolver: HSIANGovernanceResolver,
         authority_mandates: Iterable,
         approval_decisions: Iterable,
+        status_snapshot: GovernanceStatusSnapshot,
         revocations: Iterable[GovernanceRevocation] = (),
     ) -> tuple[str, ...]:
         """Register only after cryptographic mandate/quorum verification."""
@@ -131,6 +132,7 @@ class SQLiteResponseRuleRegistry:
             rule,
             authority_mandates,
             approval_decisions,
+            status_snapshot=status_snapshot,
             revocations=revocations,
             now=recorded_at,
         )
@@ -162,6 +164,7 @@ class SQLiteResponseRuleRegistry:
             )
             detail = (
                 "verified collective approvers=" + ",".join(resolution.approver_ids)
+                + "; evidence_refs=" + ",".join(resolution.evidence_refs)
                 + "; overlapping triggers: " + ",".join(sorted(overlaps))
             )
             self._event(rule.rule_id, "registered", at, actor, resolution.approval_ref, detail)
@@ -175,12 +178,16 @@ class SQLiteResponseRuleRegistry:
         self, rule_id: str, *, recorded_at: datetime, actor_ref: str,
         governance_resolver: HSIANGovernanceResolver,
         revocation: GovernanceRevocation,
+        status_snapshot: GovernanceStatusSnapshot,
+        revocations: Iterable[GovernanceRevocation],
     ) -> None:
         at = _timestamp(recorded_at)
         actor = self._actor(actor_ref, "actor_ref")
         if not isinstance(governance_resolver, HSIANGovernanceResolver):
             raise RuleRegistryError("a configured HSIANGovernanceResolver is required.")
-        if not governance_resolver.verify_revocation(revocation, now=recorded_at):
+        if not governance_resolver.verify_revocation(
+            revocation, status_snapshot=status_snapshot, revocations=revocations, now=recorded_at
+        ):
             raise RuleRegistryError("governance revocation was not verified.")
         self._db.execute("BEGIN IMMEDIATE")
         try:
@@ -208,6 +215,8 @@ class SQLiteResponseRuleRegistry:
         recorded_at: datetime, actor_ref: str,
         governance_resolver: HSIANGovernanceResolver,
         revocation: GovernanceRevocation,
+        status_snapshot: GovernanceStatusSnapshot,
+        revocations: Iterable[GovernanceRevocation],
     ) -> None:
         if old_rule_id == new_rule_id:
             raise RuleRegistryError("A rule cannot supersede itself.")
@@ -215,7 +224,9 @@ class SQLiteResponseRuleRegistry:
         actor = self._actor(actor_ref, "actor_ref")
         if not isinstance(governance_resolver, HSIANGovernanceResolver):
             raise RuleRegistryError("a configured HSIANGovernanceResolver is required.")
-        if not governance_resolver.verify_revocation(revocation, now=recorded_at):
+        if not governance_resolver.verify_revocation(
+            revocation, status_snapshot=status_snapshot, revocations=revocations, now=recorded_at
+        ):
             raise RuleRegistryError("governance revocation was not verified.")
         self._db.execute("BEGIN IMMEDIATE")
         try:
