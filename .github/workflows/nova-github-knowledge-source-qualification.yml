@@ -16,6 +16,8 @@ on:
 
 permissions:
   contents: read
+  issues: read
+  pull-requests: read
 
 concurrency:
   group: nova-github-knowledge-source-qualification
@@ -43,6 +45,7 @@ jobs:
         env:
           TARGET_REPOSITORY: ${{ inputs.repository }}
           MAX_PAGES_PER_STREAM: ${{ inputs.max_pages_per_stream }}
+          GITHUB_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set +e
