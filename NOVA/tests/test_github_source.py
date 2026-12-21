@@ -205,6 +205,43 @@ class GitHubSourceAdapterTests(unittest.TestCase):
         ))
         self.assertTrue(adapter.complete_scan)
 
+    def test_opaque_after_cursor_is_supported_and_kept_within_configured_repository(self):
+        first_next = (
+            "https://api.github.com/repositories/1324014526/issues"
+            "?state=all&sort=updated&direction=asc&per_page=100&after=opaque-cursor-1"
+        )
+        second_next = (
+            "https://api.github.com/repositories/1324014526/issues"
+            "?state=all&sort=updated&direction=asc&per_page=100&after=opaque-cursor-2"
+        )
+        routes = {
+            ("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage(
+                [issue(1)],
+                {"link": f'<{first_next}>; rel="next"'},
+            ),
+            ("/repos/ACROWN-System/NOVA/issues", 2): GitHubPage(
+                [issue(2)],
+                {"link": f'<{second_next}>; rel="next"'},
+            ),
+            ("/repos/ACROWN-System/NOVA/issues", 3): GitHubPage([issue(3)], {}),
+        }
+        transport = FakeTransport(routes)
+        adapter = self.make_adapter(routes, max_pages_per_stream=3)
+        adapter.transport = transport
+
+        records = list(adapter.iter_records())
+
+        self.assertEqual([r.payload["number"] for r in records if r.kind == "issue"], [1, 2, 3])
+        requested = [url for url in transport.requests if urlparse(url).path.endswith("/issues")]
+        self.assertEqual(len(requested), 3)
+        self.assertTrue(all(
+            urlparse(url).path == "/repos/ACROWN-System/NOVA/issues"
+            for url in requested
+        ))
+        self.assertEqual(parse_qs(urlparse(requested[1]).query)["after"], ["opaque-cursor-1"])
+        self.assertEqual(parse_qs(urlparse(requested[2]).query)["after"], ["opaque-cursor-2"])
+        self.assertTrue(adapter.complete_scan)
+
     def test_rejects_foreign_pagination_host_before_following_it(self):
         routes = {
             ("/repos/ACROWN-System/NOVA/issues", 1): GitHubPage(
