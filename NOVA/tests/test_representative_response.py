@@ -223,6 +223,7 @@ class RepresentativeResponseTests(unittest.TestCase):
                 governance_resolver=resolver,
                 authority_mandates=mandates,
                 approval_decisions=decisions,
+                status_snapshot=snapshot,
                 now=datetime(2026, 12, 21, 12, 0),
             )
 
