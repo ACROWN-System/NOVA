@@ -1,8 +1,8 @@
-"""SQLite-backed lifecycle registry for pre-authored HSIAN response rules.
+"""SQLite-backed lifecycle registry for pre-authored, governed response rules.
 
-The registry reuses the existing SQLiteKnowledgeStore connection. Callers must
-supply authority/approval references from a separately verified resolver;
-this module does not authenticate that resolver or confer governance authority.
+The registry reuses the existing SQLiteKnowledgeStore connection and requires
+HSIANGovernanceResolver to verify signed collective evidence before registration
+or lifecycle changes. Trust-anchor provisioning remains an external prerequisite.
 """
 from __future__ import annotations
 
