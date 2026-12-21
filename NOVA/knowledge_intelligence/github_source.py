@@ -247,31 +247,66 @@ def _label_tags(labels: Any) -> tuple[str, ...]:
     return tuple(sorted(result))
 
 
-def _parse_checkpoint(checkpoint: str | None, repository: str) -> dict[str, str]:
+def _parse_checkpoint(
+    checkpoint: str | None, repository: str
+) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
     if checkpoint is None:
-        return {}
+        return {}, {}
     if not isinstance(checkpoint, str) or not checkpoint.strip():
         raise ValueError("checkpoint must be None or a non-empty JSON string.")
     try:
         payload = json.loads(checkpoint)
     except (json.JSONDecodeError, RecursionError) as exc:
         raise ValueError("GitHub checkpoint is not valid JSON.") from exc
+    version = payload.get("schema_version") if isinstance(payload, dict) else None
     if (
         not isinstance(payload, dict)
-        or type(payload.get("schema_version")) is not int
-        or payload.get("schema_version") != CHECKPOINT_SCHEMA
+        or type(version) is not int
+        or version not in (1, CHECKPOINT_SCHEMA)
         or payload.get("repository") != repository
         or not isinstance(payload.get("streams"), dict)
     ):
         raise ValueError("GitHub checkpoint schema or repository does not match this adapter.")
-    streams: dict[str, str] = {}
+
     allowed = {"issues", "issue_comments", "review_comments"}
+    streams: dict[str, str] = {}
     for name, value in payload["streams"].items():
         if name not in allowed:
             raise ValueError("GitHub checkpoint contains an unknown stream.")
-        _parse_iso(value, f"checkpoint {name}")
-        streams[name] = _iso(_parse_iso(value, f"checkpoint {name}"))
-    return streams
+        parsed = _parse_iso(value, f"checkpoint {name}")
+        streams[name] = _iso(parsed)
+
+    continuations: dict[str, dict[str, str]] = {}
+    raw_continuations = payload.get("continuations", {})
+    if version == 1 and raw_continuations:
+        raise ValueError("Version 1 checkpoints cannot contain continuation cursors.")
+    if not isinstance(raw_continuations, dict):
+        raise ValueError("GitHub checkpoint continuations must be an object.")
+    allowed_cursors = {"page", "after", "before", "since"}
+    for name, cursor in raw_continuations.items():
+        if name not in allowed or not isinstance(cursor, dict) or not cursor:
+            raise ValueError("GitHub checkpoint contains an invalid continuation stream.")
+        if set(cursor) - allowed_cursors:
+            raise ValueError("GitHub checkpoint contains an unknown continuation cursor.")
+        if "after" in cursor and "before" in cursor:
+            raise ValueError("GitHub checkpoint cannot contain both after and before cursors.")
+        normalized: dict[str, str] = {}
+        if "page" in cursor:
+            value = cursor["page"]
+            if not isinstance(value, str) or not value.isdigit() or int(value) < 2:
+                raise ValueError("GitHub checkpoint page cursor must be a page number of at least 2.")
+            normalized["page"] = value
+        for key in ("after", "before"):
+            if key in cursor:
+                value = cursor[key]
+                if not isinstance(value, str) or not value or len(value.encode("utf-8")) > 4096:
+                    raise ValueError(f"GitHub checkpoint {key} cursor is invalid.")
+                normalized[key] = value
+        if "since" in cursor:
+            normalized["since"] = _iso(_parse_iso(cursor["since"], "checkpoint since cursor"))
+        continuations[name] = normalized
+
+    return streams, continuations
 
 
 def _parse_next_link(header: str | None) -> str | None:
@@ -281,6 +316,27 @@ def _parse_next_link(header: str | None) -> str | None:
         if relation.casefold() == "next":
             return url
     return None
+
+
+def _cursor_params(url: str) -> dict[str, str]:
+    try:
+        query = parse_qs(urlparse(url).query, keep_blank_values=True, strict_parsing=True)
+    except ValueError as exc:
+        raise ValueError("GitHub pagination URL contains an invalid query.") from exc
+    if any(len(values) != 1 for values in query.values()):
+        raise ValueError("GitHub pagination URL contains duplicate query parameters.")
+    cursors = {
+        key: query[key][0]
+        for key in ("page", "after", "before")
+        if key in query
+    }
+    if "after" in cursors and "before" in cursors:
+        raise ValueError("GitHub pagination URL cannot contain both after and before cursors.")
+    if not cursors and "since" in query:
+        cursors["since"] = query["since"][0]
+    if not cursors:
+        raise ValueError("GitHub pagination URL does not contain a resumable cursor.")
+    return cursors
 
 
 class GitHubSourceAdapter:
@@ -455,18 +511,24 @@ class GitHubSourceAdapter:
         self,
         endpoint: str,
         params: Mapping[str, str],
-    ) -> tuple[list[dict[str, Any]], bool]:
+        continuation: Mapping[str, str] | None = None,
+    ) -> tuple[list[dict[str, Any]], bool, dict[str, str] | None]:
         expected_path = f"{self.repository_path}/{endpoint}"
-        url = f"{API_BASE}{expected_path}?{urlencode(params)}"
+        request_params = dict(params)
+        if continuation:
+            request_params.update(continuation)
+        url = f"{API_BASE}{expected_path}?{urlencode(request_params)}"
         items: list[dict[str, Any]] = []
-        for page_number in range(self.max_pages_per_stream):
+        next_cursor: dict[str, str] | None = None
+        for _ in range(self.max_pages_per_stream):
             response = self.transport.get(url)
             items.extend(response.items)
-            next_url = _parse_next_link(response.headers.get("link") or response.headers.get("Link"))
-            if not next_url:
-                return items, True
-            url = self._validated_next(urljoin(API_BASE, next_url), expected_path, url)
-        return items, False
+            next_link = _parse_next_link(response.headers.get("link") or response.headers.get("Link"))
+            if not next_link:
+                return items, True, None
+            url = self._validated_next(urljoin(API_BASE, next_link), expected_path, url)
+            next_cursor = _cursor_params(url)
+        return items, False, next_cursor
 
     def _query_since(self, watermark: str | None) -> str | None:
         if watermark is None:
@@ -709,28 +771,38 @@ class GitHubSourceAdapter:
                 )
 
     def iter_records(self, checkpoint: str | None = None) -> Iterable[KnowledgeRecord]:
-        prior = _parse_checkpoint(checkpoint, self.repository_full_name)
+        prior_streams, prior_continuations = _parse_checkpoint(
+            checkpoint, self.repository_full_name
+        )
         scan_started_at = self.now_factory()
         if not isinstance(scan_started_at, datetime) or scan_started_at.tzinfo is None or scan_started_at.utcoffset() is None:
             raise ValueError("now_factory must return a timezone-aware datetime.")
         scan_started_at = scan_started_at.astimezone(timezone.utc)
         self._scan_ingested_at = _iso(scan_started_at)
-        next_streams = dict(prior)
+        next_streams = dict(prior_streams)
+        next_continuations: dict[str, dict[str, str]] = {}
         self.complete_scan = False
         self.checkpoint_after = checkpoint
         self._pull_numbers: set[int] = set()
         self._pending_relations = []
         self._pending_revisions = []
         streams = (
-            ("issues", "issues", self._stream_params(self._query_since(prior.get("issues")), issues=True)),
-            ("issue_comments", "issues/comments", self._stream_params(self._query_since(prior.get("issue_comments")))),
-            ("review_comments", "pulls/comments", self._stream_params(self._query_since(prior.get("review_comments")))),
+            ("issues", "issues", self._stream_params(self._query_since(prior_streams.get("issues")), issues=True)),
+            ("issue_comments", "issues/comments", self._stream_params(self._query_since(prior_streams.get("issue_comments")))),
+            ("review_comments", "pulls/comments", self._stream_params(self._query_since(prior_streams.get("review_comments")))),
         )
         all_complete = True
         for stream_name, endpoint, params in streams:
-            items, complete = self._fetch_stream(endpoint, params)
+            items, complete, next_cursor = self._fetch_stream(
+                endpoint,
+                params,
+                prior_continuations.get(stream_name),
+            )
             if not complete:
                 all_complete = False
+                if not next_cursor:
+                    raise RuntimeError("GitHub stream was incomplete without a safe continuation cursor.")
+                next_continuations[stream_name] = next_cursor
             max_updated: datetime | None = None
             for item in items:
                 updated = _parse_iso(item.get("updated_at"), "updated_at")
@@ -747,23 +819,25 @@ class GitHubSourceAdapter:
                 # If the stream was empty, advance to the scan start so it does
                 # not require a full-history scan on every subsequent run.
                 candidate = max_updated or scan_started_at
-                previous = _parse_iso(prior[stream_name], f"checkpoint {stream_name}") if stream_name in prior else None
+                previous = _parse_iso(prior_streams[stream_name], f"checkpoint {stream_name}") if stream_name in prior_streams else None
                 if previous is None or candidate > previous:
                     # Store the high-water mark. The overlap is subtracted only
                     # when building the next request, so the cursor still advances.
                     next_streams[stream_name] = _iso(candidate)
 
         self.complete_scan = all_complete
-        if all_complete:
-            self.checkpoint_after = json.dumps(
-                {
-                    "schema_version": CHECKPOINT_SCHEMA,
-                    "repository": self.repository_full_name,
-                    "streams": next_streams,
-                },
-                sort_keys=True,
-                separators=(",", ":"),
-            )
+        # A bounded scan returns a safe continuation checkpoint. Its watermark
+        # is held constant for incomplete streams until their final page arrives.
+        self.checkpoint_after = json.dumps(
+            {
+                "schema_version": CHECKPOINT_SCHEMA,
+                "repository": self.repository_full_name,
+                "streams": next_streams,
+                "continuations": next_continuations,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
 
 
 __all__ = [
