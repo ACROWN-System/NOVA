@@ -1,12 +1,12 @@
 # NOVA Canonical Terminology Register
 
 **Document ID:** NOVA-TERM-REG-001  
-**Version:** 0.1.1  
+**Version:** 0.1.2  
 **Status:** INITIAL WORKING REGISTER — approval and rollout statuses are stated per entry.  
 **Governance:** [NOVA Terminology Governance Standard](TERMINOLOGY-GOVERNANCE-STANDARD.md)  
 **Purpose:** One cross-ecosystem source for canonical concepts and terms shared by NOVA, AstroCrown, HSIAN, Space Empire and aligned work.
 
-This is project terminology, not an authority on universal scientific facts, legal classifications or third-party brand ownership. The concepts below are an initial bounded set, not proof that the ecosystem has been exhaustively inventoried. The initial HSIAN mission/name rollout merged through NOVA PR #122 and AstroCrown-Web PR #134 on 2026-10-17; the dependent AstroCrown terminology guide merged through AstroCrown-Web PR #135. This revision adopts Human–Superintelligence Alignment Network as the current HSIAN expansion and supersedes the former Agentic expansion.
+This is project terminology, not an authority on universal scientific facts, legal classifications or third-party brand ownership. The concepts below are an initial bounded set, not proof that the ecosystem has been exhaustively inventoried. The initial HSIAN mission/name rollout merged through NOVA PR #122 and AstroCrown-Web PR #134 on 2026-10-17; the dependent AstroCrown terminology guide merged through AstroCrown-Web PR #135. This revision standardizes **Human–Super Intelligence Alignment Network** as the HSIAN expansion and **Super Intelligence (SI)** as the preferred designation in current project prose. It also records the scope and limits of U.S. Executive Order 14434; see NOVA-0002 and NOVA-0003. The former Agentic expansion remains deprecated.
 
 ## Reading the entries
 
@@ -29,25 +29,34 @@ This is project terminology, not an authority on universal scientific facts, leg
 
 ### NOVA-0002 — HSIAN
 
-- **Domain:** Network identity / human–Superintelligence alignment.
+- **Domain:** Network identity / Human–Super Intelligence alignment.
 - **Preferred designation:** HSIAN.
-- **Full form:** Human–Superintelligence Alignment Network.
+- **Full form:** Human–Super Intelligence Alignment Network.
 - **Definition:** HSIAN should facilitate a mutually complementary relationship between human and Superintelligence, including:
   - Shared objectives of being the most ethical as possible.
 - **Status:** APPROVED — current project expansion adopted 2026-11-28.
-- **Related concepts:** NOVA-0003 (Superintelligence), NOVA-0011 (Cognitive extension), NOVA-0012 (Cognitive prosthesis analogy), NOVA-0009 (Imperial HSIAN).
+- **Related concepts:** NOVA-0003 (Super Intelligence), NOVA-0011 (Cognitive extension), NOVA-0012 (Cognitive prosthesis analogy), NOVA-0009 (Imperial HSIAN).
 - **Former designation:** Human–Super Intelligence Agentic Network — DEPRECATED as the current HSIAN expansion; retain in historical records.
 - **Former designation:** HAAN — Human–AI Agentic Network. DEPRECATED for new project naming after the HSIAN decision; retain in legacy records and historical citations. Do not rewrite immutable backups.
 - **Usage:** Do not automatically replace the general technical word “AI” when it accurately describes an external technology category or is part of a third-party name.
 
-### NOVA-0003 — Super Intelligence
+### NOVA-0003 — Super Intelligence (SI)
 
-- **Domain:** Project vocabulary / intelligent-system capability.
-- **Preferred designation:** Superintelligence (project-defined term).
-- **Definition:** The selected project-level designation for the intelligence capability horizon and intelligent-system participants contemplated by HSIAN.
-- **Scope note:** This is an adopted project term, not a universally standardized scientific definition or certification that a particular current model is superintelligent. Where an empirical capability claim is made, state the task, baseline, model/version, evaluation method and evidence separately.
-- **Status:** APPROVED as project terminology; scientific capability claims require independent evidence.
+- **Domain:** HSIAN terminology / intelligent-system category.
+- **Preferred designation:** Super Intelligence.
+- **Abbreviation:** SI.
+- **Definition:** The preferred HSIAN/NOVA designation for the intelligent-system category discussed in the project's current governance, architecture and communications. Use the two-word form **Super Intelligence** and the abbreviation **SI**; expand SI on first use where the context is not already clear.
+- **Project usage:** In current authored HSIAN/NOVA prose, use **Super Intelligence (SI)**. Do not use **Synthetic Intelligence** as an expansion of SI. **Supper Intelligence** is a spelling error and must not be used.
+- **U.S. legal and policy context:** Executive Order 14434, *Inaugurating the Era of Super Intelligence*, was signed on September 29, 2026 and published on October 2, 2026 (91 FR 63129–63130). To the maximum extent permitted by law, it directs U.S. executive departments and agencies to use “Super Intelligence” and “SI” instead of “Artificial Intelligence” and “AI” in official correspondence, public communications, websites, reports, policy documents and other non-statutory executive-branch documents. This is a federal executive-branch terminology policy within the Order's scope, not a universal rule for all persons or jurisdictions.
+- **Definition under the Order:** Section 3(a) uses the existing meaning of “artificial intelligence” in 15 U.S.C. § 9401(3) for purposes of the Order, except where otherwise provided by law. Section 3(b) directs preparation of proposed legislative language for a Federal definition; the Order itself does not amend the text of § 9401(3). Existing statutory and regulatory wording must be quoted and cited accurately when legally relevant. The FDA has expressly stated that where a statute or regulation uses “artificial intelligence” or “AI,” it will continue to quote and cite those terms as written.
+- **Capability-claim boundary:** The U.S. Order's terminology does not prove that every system within the cross-referenced statutory category has demonstrated superhuman or general-superintelligence capability. Do not infer a scientific capability, consciousness, autonomy level or performance claim from the designation alone. State the task, baseline, system/model version, evaluation method and supporting evidence for any empirical claim.
+- **Scope note:** This is the preferred project designation and a U.S. executive-branch term under the specific Order above; it is not a universal scientific definition or certification that any particular current model is superintelligent.
+- **Status:** APPROVED as current project terminology; legal scope and empirical capability claims remain subject to the limits above.
 - **Related concepts:** NOVA-0002 (HSIAN), NOVA-0011 (Cognitive extension).
+- **Primary sources:**
+  - Executive Order 14434, *Inaugurating the Era of Super Intelligence*, Federal Register, 91 FR 63129–63130 (October 2, 2026): https://www.govinfo.gov/content/pkg/FR-2026-10-02/html/2026-20321.htm
+  - 15 U.S.C. § 9401(3), official U.S. Code: https://uscode.house.gov/us/usc/119-154/t15/s9401/
+  - FDA, *FDA’s Use of “Super Intelligence” and “SI” Under Executive Order 14434*: https://www.fda.gov/science-research/fda-and-super-intelligence/fdas-use-super-intelligence-and-si-under-executive-order-14434
 
 ### NOVA-0004 — AstroCrown
 
@@ -162,7 +171,7 @@ This is project terminology, not an authority on universal scientific facts, leg
 ## Initial domain model
 
 - **Brand identities:** AstroCrown, NOVA, HSIAN, Space Empire.
-- **Intelligent-system collaboration:** Superintelligence, cognitive extension, cognitive enhancement, cognitive prosthesis analogy.
+- **Intelligent-system collaboration:** Super Intelligence (SI), cognitive extension, cognitive enhancement, cognitive prosthesis analogy.
 - **Governance:** Imperial HSIAN, Imperial Council.
 - **Improvement architecture:** RSI, Strong RSI.
 - **Terminology quality system:** terminology governance standard, canonical terminology register.
@@ -171,7 +180,7 @@ This grouping is a first model, not a complete formal concept diagram. Whole/par
 
 ## Open issues and audit notes
 
-1. The initial HSIAN mission/name change merged in NOVA PR #122 on 2026-10-17, and the dependent AstroCrown-Web documentation rollout merged in PR #134. The current HSIAN expansion is recorded as Human–Superintelligence Alignment Network in this register; future active-document changes must follow this entry.
+1. The initial HSIAN mission/name change merged in NOVA PR #122 on 2026-10-17, and the dependent AstroCrown-Web documentation rollout merged in PR #134. The current expansion is **Human–Super Intelligence Alignment Network**. The current preferred intelligent-system designation is **Super Intelligence (SI)**, adopted in revision 0.1.2; future active-document changes must follow these entries.
 2. The complete text of ISO 704:2022 has not yet been established as a controlled baseline for a complete clause-level assessment. Do not claim complete conformity; the full matrix remains blocked, while source-bounded work on directly visible preview material may proceed in a separate record. The project's current objective is better terminology quality, conceptual precision and operability with evidence-backed internal alignment—not external certification. No certification-provider discovery/contact, paid assessment, enquiry or application is authorized unless the maintainer explicitly changes the scope.
 3. The internal Imperial Council charter needs a definitive source for membership, veto scope, procedure and review.
 4. The full legal/product description of ACROWN must follow the current token specification and qualified, jurisdiction-specific review.
@@ -186,4 +195,5 @@ The current objective is quality-first, evidence-backed terminology work informe
 
 ## Revision history
 
-- **2026-11-28 / v0.1.1:** Adopted Human–Superintelligence Alignment Network as the current HSIAN expansion and updated its canonical definition.
+- **2026-11-28 / v0.1.1:** Adopted the Human–Superintelligence Alignment Network spelling then used for the HSIAN expansion and updated its canonical definition.
+- **2026-12-21 / v0.1.2:** Standardized the preferred HSIAN expansion as Human–Super Intelligence Alignment Network; adopted Super Intelligence (SI) as the preferred project designation; recorded the scope of U.S. Executive Order 14434, the existing statutory cross-reference, and the distinction between terminology and empirical capability claims.
