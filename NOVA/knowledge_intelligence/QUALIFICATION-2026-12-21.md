@@ -281,3 +281,17 @@ The current PR head `23ea98c3196f9c5c0913709e041f10af5973414d` passed [GitHub Ac
 The current Windows-first local procedure is documented in `NOVA/knowledge_intelligence/LOCAL-OPERATIONS.md`. The local command defaults to a home-directory data path outside the repository. Windows uses per-user DPAPI-protected database snapshots; the local file is not portable to a different Windows user profile. The Windows Actions runner passed the real DPAPI test, but the user's own Windows 10 machine still needs its first local `init` and `status` run.
 
 The Slack account installation remains user-authorised and intentionally separate from repository CI: no Slack token is stored in this repository, and no live Slack message or DM history has yet been imported. The next operational action is to create/install a Slack workspace app with the user-token scopes in the local operations guide, then run metadata-only DM discovery and select the exact conversation IDs for bounded import. No public webhook or background sync is required for this first local test.
+
+
+## Slack app-manifest qualification — current branch head
+
+The current PR head `8eb80cd6665740f21ffc5806affa89ea3fec8367` passed [GitHub Actions run 50798159982](https://github.com/ACROWN-System/NOVA/actions/runs/50798159982):
+
+- Python compilation and complete NOVA unit suite: **439 tests passed**.
+- Real Windows DPAPI integration: **2 tests passed**, including local console init/status.
+- Slack app manifest scope-policy test passed: exactly the four user scopes required for discovery and selected DM history are present; no bot scopes, message-writing scopes, admin scopes, Events API subscriptions or public Request URL are declared.
+- Bounded live public GitHub smoke passed: 394 records and 210 relationships; two pages per stream; zero GitHub write operations.
+
+The manifest is `NOVA/knowledge_intelligence/slack-app-manifest.yaml`. It is a reusable app configuration, not a created or installed Slack app. Its four user scopes are `im:read`, `mpim:read`, `im:history`, and `mpim:history`. The user still has to create/install it in the intended Slack workspace and approve these user scopes. The platform-level user token can access DMs the authorising member belongs to; NOVA's own importer then limits local reading to the exact conversation IDs supplied.
+
+No Slack token was created, stored or used. No Slack messages or DMs were imported. PR #184 remains open/draft/unmerged and no deployment or paid service was activated.
