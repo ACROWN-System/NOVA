@@ -97,8 +97,9 @@ def ingest_from_adapter(
 
     complete_scan = getattr(adapter, "complete_scan", None)
     checkpoint_after = getattr(adapter, "checkpoint_after", None)
-    if complete_scan is not True:
-        checkpoint_after = None
+    # A checkpoint may represent either a completed high-water mark or a safe
+    # continuation cursor for a page-capped scan. Adapters return None when a
+    # failed/incomplete scan cannot be resumed safely.
     return IngestResult(
         inserted=result.inserted,
         unchanged=result.unchanged,
