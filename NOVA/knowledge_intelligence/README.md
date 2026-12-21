@@ -42,10 +42,12 @@ The connector is deliberately opt-in. It does not run automatically and never wr
         if result.complete_scan:
             next_checkpoint = result.checkpoint_after
 
-A checkpoint is a JSON string with independent watermarks for:
+A checkpoint is a JSON string with independent high-water marks for:
 - repository issues (including pull-request summaries);
 - issue discussion comments;
 - inline pull-request review comments.
+
+When both the source record and its comments are present in the local store, ingestion creates a provenance-bearing discussed_in relationship from each comment to its issue or pull request. Searches from the parent record can navigate to its contributions as has_contribution. Incremental comment-only batches can link to the latest already-ingested parent revision.
 
 The adapter follows GitHub's Link pagination headers, requests pages serially, applies a five-minute overlap to reduce timestamp-boundary misses, and stops rather than retrying automatically on rate-limit or permission errors. The default page cap is 20 pages per stream. If any stream is truncated by that cap, complete_scan is false and the caller must not advance its saved checkpoint. The connector does not install webhooks or schedule polling.
 
