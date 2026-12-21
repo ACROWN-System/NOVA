@@ -76,10 +76,10 @@ class SlackDiscoveryTests(unittest.TestCase):
             ],
         })
         with self.assertRaisesRegex(ValueError, "duplicate"):
-            discover_direct_conversations(transport, {"im:read"})
+            discover_direct_conversations(transport, {"im:read"}, include_group_dms=False)
         transport.payload = {"ok": True, "channels": [], "response_metadata": {"next_cursor": "bad cursor"}}
         with self.assertRaisesRegex(ValueError, "pagination cursor"):
-            discover_direct_conversations(transport, {"im:read"})
+            discover_direct_conversations(transport, {"im:read"}, include_group_dms=False)
 
 
 if __name__ == "__main__":

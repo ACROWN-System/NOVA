@@ -143,7 +143,7 @@ def discover_direct_conversations(
             num_members=members,
         ))
 
-    metadata = page.payload.get("response_metadata") or {}
+    metadata = page.data.get("response_metadata") or {}
     if not isinstance(metadata, Mapping):
         raise ValueError("Slack conversation discovery returned invalid pagination metadata.")
     next_cursor = metadata.get("next_cursor") or None

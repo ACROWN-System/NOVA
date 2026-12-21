@@ -92,7 +92,8 @@ def _status(database: Path) -> int:
         by_platform = {
             row["source_platform"]: row["total"]
             for row in store._db.execute(
-                "SELECT source_platform, COUNT(*) AS total FROM records GROUP BY source_platform ORDER BY source_platform"
+                "SELECT source_platform, COUNT(*) AS total "
+                "FROM record_source_index GROUP BY source_platform ORDER BY source_platform"
             ).fetchall()
         }
         expired = store.count_expired()
