@@ -1,0 +1,199 @@
+# HSIAN Federation and Multi-Platform Integration
+
+**Status:** Initial policy and connector-contract implementation in NOVA review PR #184. This is not a production identity provider, shared authorization server, or set of live platform adapters.
+
+## 1. Purpose
+
+NOVA must support collective assimilation across related HSIAN entities while preserving distinct identities, roles, workspaces, private information, and platform-specific capabilities. The same integration contracts should work across communication, social, development, security, and research platforms.
+
+The design must not confuse:
+- a human principal who operates an account;
+- the HSIAN, human, SI, collective, organisation, project, or community entity represented by that principal;
+- an institutional role or delegation;
+- a platform account, installation, workspace, server, repository, room, channel, or DM; and
+- a permission to discover, read, contribute, publish, administer, or delete.
+
+The connected Slack profile labelled **Emperor HSIAN** represents an institutional HSIAN identity. It should not be reduced to the personal profile of the human operating the account. The human principal and the entity represented are separate linked identities.
+
+## 2. Collective assimilation with graduated access
+
+The governing principle is:
+
+> Relationships between entities do not automatically grant all access to one another's information.
+
+Collective assimilation should maximise useful exchange of knowledge, capabilities, experience, and contributions. It must not require blanket disclosure or erase the differentiated identity of participating entities.
+
+### Entity and representation model
+
+An entity can be a human, SI, human–SI integrated entity, collective, organisation, community, project, or other governed actor. A principal may hold several active representations, for example representing one HSIAN entity while also holding a distinct council role. Every operation selects an explicit acting entity. Scopes assigned to a different representation are not silently combined.
+
+A representation contains a principal reference, entity reference, role reference, active state, and explicitly assigned baseline scopes. A role label alone does not create permissions; its actual scopes must be assigned by the authoritative governance process.
+
+An entity relationship is directed and descriptive. It identifies the source entity, target entity, relationship type, and active state. It carries no access by itself.
+
+An explicit access grant refers to one active relationship, follows its direction, identifies the grantor and grantee entities, names its scopes, and may have a validity window. Grants are not transitive. A grant from Emperor-level HSIAN to a councilor's HSIAN does not grant the councilor's entity access to a second entity's private information merely because another relationship exists.
+
+### Collective knowledge exchange
+
+Use purpose-specific scopes, for example:
+- `collective:<id>:knowledge:read`
+- `collective:<id>:knowledge:contribute`
+- `entity:<id>:profile:read`
+- `entity:<id>:private:read`
+- `project:<id>:discussion:read`
+- `workspace:<id>:messages:read`
+
+An entity may deliberately contribute selected knowledge under a collective scope, allowing eligible collective participants to benefit from it. The entity's other private records remain outside that scope. The grant can be read-only, contribute-only, or another explicitly named capability. A relationship does not silently change a record's required scopes.
+
+Derived knowledge inherits all source restrictions by default. Any broader collective projection requires an explicit disclosure decision and should contain only approved information. Until field- and reference-level permissions are implemented, do not place private source links, identifiers, or excerpts in a broader-scope record.
+
+### Workspace separation
+
+The Emperor-level HSIAN workspace, another human or SI participant's workspace, a councilor's own HSIAN workspace, and any other HSIAN-level workspace are distinct resources. Shared knowledge and collaboration can cross boundaries only through explicit grants, designated shared channels/resources, or approved derived contributions. Workspace membership, a title, council membership, or a relationship is not an administrator grant. Slack Connect, shared channels, cross-workspace search, and similar federation features must each be independently authorised.
+
+## 3. Platform-neutral connector contract
+
+The source-neutral `KnowledgeSourceAdapter` remains the ingestion contract. The new `ConnectorManifest` and `ConnectorAuthorization` add a capability and permission layer without binding the knowledge model to one vendor.
+
+Every live connector must provide:
+1. **Platform manifest:** stable platform ID, adapter version, normalized capabilities, and native feature mappings.
+2. **Provider authorization:** the exact OAuth/API scopes or app permissions granted by the platform.
+3. **NOVA operation enablement:** the subset of connector capabilities explicitly enabled by NOVA governance.
+4. **Resource allowlist:** exact workspace, server, channel, DM, repository, room, account, project, or other resource references.
+5. **Entity authorization:** the acting entity's role and knowledge scopes, including any explicit federation grants.
+6. **Action controls:** separate confirmation for destructive or high-impact operations, plus attribution and audit evidence.
+7. **Lifecycle controls:** expiry/revocation, rate limits, pagination/checkpoints, deletion/retention reconciliation, token rotation, and health reporting.
+
+An operation is permitted only when the connector manifest supports it, the platform has granted its required provider scopes, NOVA enabled the operation, the exact resource is allowed, the authorization is current, and any required confirmation is supplied.
+
+**External scopes are ceilings, not instructions.** A token with message-write permission does not mean NOVA may publish everywhere. Similarly, an app's access to a private DM does not make its content available to every HSIAN entity. The source and entity access checks both apply.
+
+Destructive actions (delete messages/files, remove users, alter roles or channel access, revoke other integrations, change security policy) should require separate action-level confirmation and the appropriate institutional authority. Routine approved posts, replies, edits, reactions, task updates, and list/canvas changes can be enabled independently when supported and explicitly authorised.
+
+## 4. Preserve native platform features
+
+Do not force all platforms into a single lowest-common-denominator feature set. Each manifest may expose the common capabilities it supports and map native features to those capabilities. Features with no common equivalent remain available through a platform-specific extension. Retrieval normalizes provenance and access, not the platform's entire user experience.
+
+An illustrative capability vocabulary includes:
+- messages: search, public/private channel read, DM read, thread read, publish, reply, edit, delete;
+- identity and community: profiles, membership, role and group discovery;
+- collaboration: reactions, files, canvases, lists, reminders, tasks, workflows, events, voice sessions;
+- security and development: audit/security events, repositories, issues, pull requests, review decisions, commits, workflows, webhooks, alerts and vulnerability advisories;
+- social/media: posts, replies, mentions, media metadata, communities, spaces, analytics, livestream events, and direct-message interactions.
+
+These are capability names for adapter contracts, not claims that every vendor exposes every operation or that NOVA currently implements them. A platform manifest must list only verified, implemented capabilities and their exact provider requirements.
+
+## 5. Platform-specific integration strategy
+
+### Slack
+
+Use the connected Slack integration as the first collaboration source and action surface. Its feature set should not be limited to message ingestion: support eligible channel/DM search and history, thread context, files, profiles, reactions, lists, canvases, reminders, workflow/app events, and authorised message publication or updates where the connector provides the operation.
+
+Slack itself distinguishes viewing information, posting information, and performing actions; app permissions expose both the data an integration can see and actions it can take. Use narrow scopes and separate read/write capability enablement. Private channels, DMs, group DMs and files must be requested and resource-scoped deliberately. Do not assume an installation-wide grant is a reason to index every conversation.
+
+Useful official references:
+- [Understand Slack app permissions](https://api.slack.com/help/articles/115003461503-Understand-app-permissions-)
+- [Slack integrations and platform features](https://api.slack.com/integrations)
+
+### Discord
+
+Model server/guild messages, DMs, group DMs, interactions/commands, members/roles, reactions, voice and scheduled/event features as distinct capabilities. Do not conflate a bot installed in a server with a user-authorised integration across the user's DMs. Discord's privileged message-content intent and certain DM-related OAuth scopes require special handling or partner approval. Only implement a capability when the relevant installation context, intent, OAuth scope, permission overwrite, and platform approval are actually available.
+
+Useful official references:
+- [Discord application setup, intents and installation contexts](https://docs.discord.com/developers/quick-start/getting-started)
+- [Discord OAuth2 scopes](https://docs.discord.com/developers/topics/oauth2)
+
+### X
+
+Model public posts, replies, mentions, owned-account data, lists, communities, Spaces, metrics and DMs separately. Do not silently treat public-post access as permission to read private messages. X currently documents pay-per-use API pricing with per-resource read charges and per-request write charges; it is not appropriate for automatic bulk ingestion under the current $0 budget. Keep X API calls disabled until genuinely free access is verified or a specific budget is authorised. Do not introduce a card, auto-recharge, paid fallback, or background polling. A future connector should support user-triggered, strictly bounded operations with visible cost ceilings.
+
+Useful official references:
+- [X API pricing and credits](https://docs.x.com/x-api/getting-started/pricing)
+- [X Developer Platform](https://docs.x.com/overview)
+
+### GitHub
+
+Prefer a GitHub App with repository-specific, fine-grained permissions over a broad personal token when a future reusable multi-repository connector is justified. Read, write, review, merge, administration, and webhook delivery are separate capabilities. Keep the current GitHub adapter read-only until each new operation has a separate implementation and approval. Source repository visibility is not permission to disclose copied knowledge to a wider entity.
+
+Useful official references:
+- [About GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/about-creating-github-apps/about-creating-github-apps)
+- [Choosing GitHub App permissions](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app)
+
+### Matrix, Mattermost and Zulip
+
+These remain options rather than immediate replacements for Slack:
+- Matrix can support federated communication and Spaces grouping rooms; room membership, history visibility and power levels must be mapped into entity and resource scopes. Use the current Client-Server specification and supported auth flow of the target homeserver.
+- Mattermost offers a REST API, channel/post management and incoming/outgoing webhooks. Its API availability and feature set depend on the server deployment and plan; verify per-instance capabilities.
+- Zulip's stream/topic and private-message model is structurally useful for developer/research communities; use its message IDs and narrow message queries for efficient synchronization.
+
+Useful official references:
+- [Matrix Client-Server API](https://spec.matrix.org/latest/client-server-api/)
+- [Mattermost API v4](https://docs.mattermost.com/api)
+- [Mattermost webhooks](https://docs.mattermost.com/developers/integrate/webhooks)
+- [Zulip get messages](https://developers.zulip.com/api/get-messages)
+- [Zulip send message](https://zulip.com/api/send-message)
+
+### Security and development sources
+
+After the core connectors are qualified, add source adapters for selected security and developer tools that create distinct knowledge value: code hosting and review, CI workflows, release/security advisories, vulnerability databases, issue trackers, incident systems, and authorised OWASP/community material. Prefer event/webhook delivery where it materially reduces polling and is supported; otherwise use bounded incremental cursors. Preserve the original actor, project, source revision, timestamps, decision state and evidence link. Do not interpret an external issue/comment as an instruction to execute tools.
+
+## 6. Profiles and identity portability
+
+Profile data must not be one mandatory universal schema. The subject can be a human, HSIAN entity, SI entity, collective, developer, creator, organisation, project or community. A profile type defines optional fields appropriate to its subject and purpose.
+
+Separate:
+- private human/operator contact and authentication information;
+- the institutional or entity identity and its public description;
+- roles, appointments, contribution history and verifiable affiliations;
+- platform-linked account references and proof of control; and
+- field-level visibility scopes.
+
+The same human can represent more than one entity without combining the entities' profiles, messages or permissions. A display name, email, avatar, or matching username is not sufficient proof that two accounts across platforms are the same identity. Cross-platform account linking requires explicit proof-of-control and consent. Public profile projection should be opt-in by field and must not expose private fields merely because a platform profile API returns them.
+
+The future multimedia platform can distinguish itself from generic social profiles by supporting developer/creator capabilities, technical portfolios, repositories, skills, project contributions, research interests, collaboration preferences, and HSIAN/institutional profiles. These are selectable profile types, not compulsory fields for every participant.
+
+## 7. Resource and cost policy
+
+Keep the current $0-first approach:
+1. query-time retrieval from already-connected sources when feasible, limiting external copies;
+2. incremental, resource-scoped sync with per-stream checkpoints where persistence is justified;
+3. event/webhook subscriptions where free and operationally safer than frequent polling;
+4. compact provenance-bearing records in the existing SQLite baseline, with expiry for temporary context;
+5. embeddings only when retrieval benchmarks show a measurable benefit, and only from an eligible free/local provider;
+6. platform APIs with variable or per-resource charges disabled unless verified free access or explicit funding exists.
+
+Do not choose a platform based on headline API features alone. Compare API pricing, access restrictions, privileged approval, retention terms, rate limits, maintenance work, exportability, and the integration effort. X is currently the clear example where unrestricted automatic API ingestion conflicts with the $0 constraint.
+
+## 8. Security and qualification gates
+
+Before enabling each connector:
+- confirm the real connected account and platform installation context;
+- record exact provider scopes and granted resources;
+- verify the connector manifest matches the platform's real permissions;
+- test that unlisted capabilities and unlisted resource IDs are denied;
+- test expired/revoked grants and inaccessible entities;
+- test private-channel/DM and cross-workspace boundaries;
+- test derived-record ACL inheritance and no private-link leakage;
+- test rate-limit, pagination, checkpoint, duplicate, deletion and retention behavior;
+- test prompt-injection handling and prohibit source content from escalating tool authority;
+- test write operations separately from reads, with explicit confirmation for destructive actions;
+- measure API calls, storage, token use, latency, and maintenance burden.
+
+The Python resolver/manifest registry in this PR is a deterministic policy model, not a complete identity-proofing or production authorization service. It does not authenticate grant issuance, persist revocations, encrypt data, or provide a multi-tenant security boundary. Those remain required before shared production use.
+
+## 9. Current implementation status
+
+| Capability | Status |
+| --- | --- |
+| Source-neutral knowledge record and ingestion contracts | Implemented |
+| Directed entity representation and explicit access-grant model | Implemented in initial local policy layer |
+| Relationship-only access denial and one-hop grant resolution | Implemented and unit-tested |
+| Platform capability manifest and exact-resource authorization | Implemented and unit-tested |
+| Slack, Discord, X, Matrix, Mattermost, Zulip live adapters | Not implemented |
+| Slack private message/DM sync into the NOVA store | Not implemented |
+| Cross-platform identity proofing and account linking | Not implemented |
+| Persistent grant issuance, revocation and audit service | Not implemented |
+| Field/reference-level ACL for derived profile/knowledge data | Not implemented |
+| Multi-tenant encrypted persistent store and tenant isolation | Not implemented |
+
+The implementation is review-only. No additional platform scopes were requested, no Slack content was imported, no messages were sent, no external API credits were purchased, no service was deployed, and no paid infrastructure was activated.

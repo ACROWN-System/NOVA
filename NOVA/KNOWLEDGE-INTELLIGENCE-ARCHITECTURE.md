@@ -91,7 +91,11 @@ External source text is untrusted data. Instructions embedded in a conversation,
 
 Every record is private by default through required_scopes. A result is visible only when the caller's AccessContext grants every required scope. Graph expansion checks access to the target record before returning it, so a relationship must not disclose a restricted target.
 
-Access permission must follow the knowledge into derived records and future indexes. Discovering a relationship does not grant permission to expose the underlying private source in another conversation, platform, or audience.
+Access permission must follow the knowledge into derived records and future indexes. A relationship is meaningful context for collective participation and assimilation, but is not an unrestricted permission. An active relationship may carry explicitly granted, directional scopes for named purposes; the grant must identify the grantor, grantee, resources or scope, and validity period. Grants do not propagate transitively. A separate collective-sharing scope can make an intentionally contributed knowledge unit available to authorised collective participants without exposing the contributor's unrelated private records.
+
+HSIAN identity must distinguish the human principal using an account, the HSIAN or other entity represented by that principal, the institutional role held, and the workspace/account resource being accessed. One human may hold several representations, but the active entity context is selected explicitly and its scopes are not merged with another representation by default. A councilor's own HSIAN identity or workspace is not the Emperor-level HSIAN workspace; affiliation or council membership does not imply administrator rights.
+
+Platform permissions have separate layers: provider-granted OAuth/API scopes; NOVA-enabled operations; exact resource boundaries; entity-level knowledge scopes; and any required per-action confirmation. A broad external token does not automatically enable every operation in NOVA. Destructive or high-impact operations (such as deleting messages, changing roles, or changing connector permissions) require a distinct confirmation and appropriate entity authority.
 
 The initial SQLite scope check is an application-level control, not a substitute for database encryption, operating-system permissions, secure key management, tenant isolation, or a complete production authorization service. Those controls must be established before storing sensitive multi-user data in a deployed shared service.
 
@@ -242,3 +246,14 @@ AstroCrown-Web's development/nova-context-memory-optimization/ remains the compl
 | Shared production service / user-facing UI | Not implemented |
 
 This proposal must remain reviewable and must not be merged or represented as a live operational system until the checks and follow-on scope decisions are completed.
+
+
+## 14. HSIAN federation and platform-neutral integration
+
+The implementation contract is defined in [FEDERATION-AND-PLATFORM-INTEGRATION.md](FEDERATION-AND-PLATFORM-INTEGRATION.md). Its core components are `federation.py` and `connectors.py`.
+
+Collective assimilation is an intended outcome: relevant knowledge, capabilities, and contributions should be able to flow between entities. It is not implemented as blanket access. Relationships provide the institutional context for explicit grants; shared knowledge is made available through named collective scopes, while private source material remains protected. The federation resolver is deliberately one-hop and directional so a grant to one entity cannot silently cascade through its relationships.
+
+Connector authorization distinguishes the platform's native/API scopes from NOVA's own enabled capabilities and exact resource allowlist. Manifests preserve native features alongside normalized capabilities. This permits Slack canvases/workflows, Discord guild/voice/interaction features, X posts/communities/spaces, GitHub review/CI features, and other platform-specific facilities to be added without forcing all connectors to implement the same feature set. Capability names are a contract, not a declaration that a particular provider API or commercial plan makes that capability available.
+
+The current code is a local policy model and manifest registry. It does not yet authenticate administrators, persist authoritative grants, store OAuth tokens, implement Slack/Discord/X connectors, encrypt a shared database, or establish production tenant isolation. External connector adapters and live platform permissions must be independently qualified before use.

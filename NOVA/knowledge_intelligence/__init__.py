@@ -1,6 +1,8 @@
 """NOVA's source-independent, cross-domain knowledge intelligence core."""
 
 from .compact import decode_compact, encode_compact
+from .connectors import CapabilitySpec, ConnectorAuthorization, ConnectorManifest, ConnectorRegistry
+from .federation import EntityAccessGrant, EntityRelationship, EntityRepresentation, build_federated_access_context
 from .ingest import IngestResult, KnowledgeRelation, KnowledgeSourceAdapter, ingest_from_adapter, ingest_records
 from .github_source import GitHubAPIError, GitHubPage, GitHubSourceAdapter, GitHubTransport, UrllibGitHubTransport
 from .providers import EmbeddingProvider
@@ -9,6 +11,13 @@ from .store import RecordConflictError, SearchHit, SQLiteKnowledgeStore
 
 __all__ = [
     "AccessContext",
+    "CapabilitySpec",
+    "ConnectorAuthorization",
+    "ConnectorManifest",
+    "ConnectorRegistry",
+    "EntityAccessGrant",
+    "EntityRelationship",
+    "EntityRepresentation",
     "EmbeddingProvider",
     "GitHubAPIError",
     "GitHubPage",
@@ -22,6 +31,7 @@ __all__ = [
     "SearchHit",
     "SQLiteKnowledgeStore",
     "UrllibGitHubTransport",
+    "build_federated_access_context",
     "decode_compact",
     "encode_compact",
     "ingest_from_adapter",

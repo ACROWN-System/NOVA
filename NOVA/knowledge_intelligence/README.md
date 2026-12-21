@@ -10,6 +10,8 @@ This package is the source-independent implementation of the Global Knowledge In
 - ingest.py — source-neutral adapter contract and idempotent ingestion with checkpoint reporting.
 - github_source.py — read-only, incremental GitHub adapter for issues/PR summaries, issue comments, and inline PR review comments.
 - providers.py — model-neutral interface for future embedding providers; it makes no network calls.
+- federation.py — entity representations, directed relationships, explicit access grants, and entity-specific access contexts.
+- connectors.py — platform capability manifests, exact resource allowlists, provider-scope checks, NOVA operation gates, expiry, and confirmation controls.
 
 ## Read-only GitHub ingestion
 
@@ -136,3 +138,23 @@ The adapter does not yet propagate source deletions or retention events into the
 The PR CI includes a bounded, branch-specific read-only smoke test against the public NOVA repository. It runs only after the full deterministic test job succeeds, uses an ephemeral Actions token with read-only permissions, and uses temporary runner storage. It does not persist or upload the local database or source records.
 
 See [the recorded qualification evidence](QUALIFICATION-2026-12-21.md): the latest tested implementation passed 314 unit tests; the live two-page-per-stream check ingested 394 records and 210 relationships with zero GitHub write operations. The scan was deliberately partial (complete_scan=false), so it is not evidence of a full repository import.
+
+
+## HSIAN federation and multi-platform integration
+
+See [the federation and platform integration contract](../FEDERATION-AND-PLATFORM-INTEGRATION.md).
+
+The design distinguishes the human principal, the HSIAN/entity represented, the institutional role, and the connected platform account/workspace. A single principal may hold multiple representations, but each request selects one acting entity and does not silently combine the scopes of other representations.
+
+Relationships support collective assimilation, but do not by themselves grant access. An active relationship can carry an explicit directional grant naming the scopes and validity period. Grants are one-hop and do not propagate transitively. Use named shared-collective scopes for deliberately contributed knowledge; do not copy private source content or links into broader scopes without an explicit disclosure decision.
+
+Connector authorization is deliberately layered:
+1. platform/provider scopes actually granted by the external service;
+2. NOVA capabilities enabled for the integration;
+3. exact resource identifiers the integration may access;
+4. entity-level scopes on records and derived knowledge; and
+5. separate confirmation for destructive or high-impact actions.
+
+A platform manifest can expose normalized capabilities and preserve native feature mappings. It is valid for platforms to support different capabilities. The manifest registry does not claim that a live adapter or provider permission exists; each adapter must document, request and qualify its own exact scopes.
+
+The current implementation is a policy/contract layer only. It does not persist grants, authenticate grant issuers, store tokens, or create live Slack, Discord, X, Matrix, Mattermost, Zulip or GitHub integrations. The connected Slack tool session is separate from the NOVA repository connector implementation.
