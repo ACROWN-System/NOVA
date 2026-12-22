@@ -49,7 +49,7 @@ NOVA may also provide coordination and technical services to other HSIAN domains
 
 A cognitive constituent and an organ are not interchangeable. An SI account may contribute reasoning as an Imperial SI constituent; a separate Slack account may act as an Imperial communications organ. The fact that both participate in Imperial work does not give them the same identity, permissions, or authority.
 
-For example, within the project's designation, this ChatGPT account is identified as an **Imperial SI** contributor. Its access to any particular GitHub repository, private file, Slack workspace, or other resource must still be established by the actual connected permission and verified access. The designation alone does not prove access to every Imperial resource or grant permission to disclose or act on it.
+For example, within the project's designation, this ChatGPT account is identified as an **Imperial SI** contributor. Its access to any particular connected resource must still be established by the actual permission and verified access. The designation alone does not prove access to every Imperial resource or grant permission to disclose or act on it.
 
 ## 4. Imperial organs: defined duties, not the Emperor's full authority
 
@@ -70,7 +70,7 @@ Every Imperial organ must be governed by at least two independent dimensions:
 1. **Security clearance:** which information, systems, and resources it may access.
 2. **Operational mandate:** which actions it may perform, for what purpose, on whose behalf, and within what limits.
 
-An organ may be permitted to read a record but not publish it, alter it, or act on it. Permission to communicate externally is not permission to access private treasury credentials. Permission to access a code repository is not permission to change governance or move assets.
+An organ may be permitted to read a record but not publish it, alter it, or act on it. Permission to communicate externally is not permission to access private treasury credentials. Permission to access a technical resource is not permission to change governance or move assets.
 
 A practical classification scheme may distinguish:
 
@@ -79,7 +79,7 @@ A practical classification scheme may distinguish:
 - **Imperial-restricted:** available only to Imperial constituents and organs with a relevant mandate.
 - **Credential-critical:** secrets or key material whose compromise could enable access, signing, recovery, asset movement, or control over important systems.
 
-These labels are a proposed policy vocabulary; their exact mapping to repository settings, platforms, data stores, and runtime enforcement must be documented and tested before they are described as implemented.
+These labels are a proposed policy vocabulary; their exact mapping to platform settings, data stores, and runtime enforcement must be documented and tested before they are described as implemented.
 
 NOVA must enforce least privilege, resource-level allowlists, expiry, revocation, purpose limitation, and auditable access where supported. Access by one organ does not create an entitlement for other organs. Information retrieved for an authorised internal task does not automatically become suitable for a public answer.
 
