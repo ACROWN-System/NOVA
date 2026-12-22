@@ -4,6 +4,16 @@ import hmac
 import unittest
 from dataclasses import replace
 
+from NOVA.knowledge_intelligence.connectors import (
+    CapabilitySpec,
+    ConnectorAuthorization,
+    ConnectorManifest,
+)
+from NOVA.knowledge_intelligence.records import AccessContext
+from NOVA.knowledge_intelligence.response_dispatch import (
+    ResponseDispatchContext,
+    evaluate_response_dispatch,
+)
 from NOVA.knowledge_intelligence.governance import (
     ApprovalDecision,
     ApprovalSignature,
@@ -55,11 +65,12 @@ def governance_for(rules, *, minimum_approvals=2, revocations=()):
         TrustedGovernanceKey("approver-b-key", "principal:b", "approver", b"B" * 32),
         TrustedGovernanceKey("approver-c-key", "principal:c", "approver", b"C" * 32),
     )
-    resolver = HSIANGovernanceResolver(keys, verifier, expected_entity_ref="entity:hsian:collective", minimum_root_signatures=2)
     first = rules[0]
+    entity_ref = first.represented_entity_ref or "entity:hsian:collective"
+    resolver = HSIANGovernanceResolver(keys, verifier, expected_entity_ref=entity_ref, minimum_root_signatures=2)
     mandate = AuthorityMandate(
         authority_ref=first.authority_ref,
-        entity_ref="entity:hsian:collective",
+        entity_ref=entity_ref,
         scopes=tuple(sorted({"response_rule:approve", *{
             scope for candidate in rules for scope in candidate.required_scopes
         }})),
@@ -243,6 +254,154 @@ class RepresentativeResponseTests(unittest.TestCase):
     def test_invalid_expiry_window_is_rejected(self):
         with self.assertRaises(ValueError):
             rule(effective_at=NOW, expires_at=NOW - timedelta(seconds=1))
+
+
+
+
+class ResponseDispatchTests(unittest.TestCase):
+    ORGAN = "organ:imperial-slack-mouth"
+    ENTITY = "entity:emperor-hsian"
+    RESOURCE = "channel:imperial-public-introductions"
+    ORGAN_SCOPE = f"organ:{ORGAN}:public:reply"
+
+    def dispatch_rule(self, risk_class="routine"):
+        return rule(
+            rule_id="rule-dispatch",
+            trigger_phrases=("hello",),
+            response_text="Hello. How can we help?",
+            approval_ref="decision:dispatch",
+            risk_class=risk_class,
+            organ_ref=self.ORGAN,
+            represented_entity_ref=self.ENTITY,
+            allowed_audiences=("public",),
+            allowed_platforms=("slack",),
+            allowed_resource_refs=(self.RESOURCE,),
+            allowed_operations=("reply",),
+            allowed_capabilities=("messages.publish",),
+            required_scopes=("owner:private", self.ORGAN_SCOPE),
+        )
+
+    def context(self, **overrides):
+        values = {
+            "message_ref": "slack:message:123",
+            "organ_ref": self.ORGAN,
+            "represented_entity_ref": self.ENTITY,
+            "audience": "public",
+            "platform_id": "slack",
+            "resource_ref": self.RESOURCE,
+            "operation": "reply",
+            "capability": "messages.publish",
+        }
+        values.update(overrides)
+        return ResponseDispatchContext(**values)
+
+    def connector(self, *, scopes=("chat:write",), resources=None):
+        manifest = ConnectorManifest(
+            platform_id="slack",
+            version="1.0.0",
+            capabilities=(
+                CapabilitySpec("messages.publish", "write", ("chat:write",), True),
+            ),
+        )
+        authorization = ConnectorAuthorization(
+            platform_id="slack",
+            account_ref="account:imperial-slack",
+            provider_scopes=frozenset(scopes),
+            enabled_capabilities=frozenset({"messages.publish"}),
+            resource_refs=frozenset(resources or {self.RESOURCE}),
+        )
+        access = AccessContext(frozenset({"owner:private", self.ORGAN_SCOPE}))
+        return manifest, authorization, access
+
+    def evaluate(self, selected_rule, *, context=None, scopes=None, connector=None):
+        resolver, mandates, decisions, snapshot = governance_for([selected_rule])
+        manifest, authorization, entity_access = connector or self.connector()
+        return evaluate_response_dispatch(
+            "hello",
+            [selected_rule],
+            granted_scopes=scopes if scopes is not None else {"owner:private", self.ORGAN_SCOPE},
+            governance_resolver=resolver,
+            authority_mandates=mandates,
+            approval_decisions=decisions,
+            status_snapshot=snapshot,
+            now=NOW,
+            context=context or self.context(),
+            connector_manifest=manifest,
+            connector_authorization=authorization,
+            entity_access=entity_access,
+        )
+
+    def test_low_risk_preapproved_reply_is_auto_send_eligible_without_per_message_confirmation(self):
+        result = self.evaluate(self.dispatch_rule("routine"))
+        self.assertEqual(result.outcome, "auto_send_eligible")
+        self.assertEqual(result.response_text, "Hello. How can we help?")
+        self.assertEqual(result.message_ref, "slack:message:123")
+        self.assertIn("decision:dispatch", result.approval_refs)
+        self.assertIn("evidence:hsian:policy:1", result.evidence_refs)
+        self.assertIn("standing policy", result.reason)
+
+    def test_bounded_information_reply_requires_signed_evidence_and_can_be_eligible(self):
+        result = self.evaluate(self.dispatch_rule("bounded_information"))
+        self.assertEqual(result.outcome, "auto_send_eligible")
+        self.assertTrue(result.evidence_refs)
+
+    def test_review_sensitive_and_high_impact_rules_are_drafts_not_automatic_replies(self):
+        for risk in ("review_required", "sensitive", "high_impact"):
+            with self.subTest(risk=risk):
+                result = self.evaluate(self.dispatch_rule(risk))
+                self.assertEqual(result.outcome, "draft")
+                self.assertEqual(result.response_text, "Hello. How can we help?")
+                self.assertIn("no message was sent", result.reason)
+
+    def test_legacy_rule_without_explicit_organ_binding_cannot_be_auto_dispatched(self):
+        result = self.evaluate(rule())
+        self.assertEqual(result.outcome, "escalate")
+        self.assertIsNone(result.response_text)
+
+    def test_rule_cannot_cross_from_public_to_imperial_audience(self):
+        result = self.evaluate(self.dispatch_rule(), context=self.context(audience="imperial"))
+        self.assertEqual(result.outcome, "escalate")
+        self.assertIn("audience", result.reason)
+
+    def test_rule_cannot_be_used_by_another_imperial_organ(self):
+        result = self.evaluate(self.dispatch_rule(), context=self.context(organ_ref="organ:other"))
+        self.assertEqual(result.outcome, "escalate")
+        self.assertIn("organ", result.reason)
+
+    def test_rule_cannot_be_used_for_an_unlisted_channel(self):
+        result = self.evaluate(
+            self.dispatch_rule(),
+            context=self.context(resource_ref="channel:other"),
+        )
+        self.assertEqual(result.outcome, "escalate")
+        self.assertIn("destination", result.reason)
+
+    def test_missing_provider_write_scope_prevents_automatic_dispatch(self):
+        connector = self.connector(scopes=())
+        result = self.evaluate(self.dispatch_rule(), connector=connector)
+        self.assertEqual(result.outcome, "escalate")
+        self.assertIn("authorization denied", result.reason)
+
+    def test_rule_required_organ_scope_must_be_in_the_root_signed_mandate(self):
+        selected = self.dispatch_rule()
+        resolver, mandates, decisions, snapshot = governance_for([selected])
+        narrowed = replace(mandates[0], scopes=("response_rule:approve", "owner:private"))
+        # The existing signatures no longer cover the modified mandate; resolution fails closed.
+        result = evaluate_response_dispatch(
+            "hello",
+            [selected],
+            granted_scopes={"owner:private", self.ORGAN_SCOPE},
+            governance_resolver=resolver,
+            authority_mandates=(narrowed,),
+            approval_decisions=decisions,
+            status_snapshot=snapshot,
+            now=NOW,
+            context=self.context(),
+            connector_manifest=self.connector()[0],
+            connector_authorization=self.connector()[1],
+            entity_access=self.connector()[2],
+        )
+        self.assertEqual(result.outcome, "escalate")
 
 
 if __name__ == "__main__":
