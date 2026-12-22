@@ -59,7 +59,7 @@ class GovernanceResolverTests(unittest.TestCase):
         mandate = AuthorityMandate(
             authority_ref=self.rule.authority_ref,
             entity_ref="entity:hsian:collective",
-            scopes=("response_rule:approve",),
+            scopes=tuple(sorted({"response_rule:approve", *self.rule.required_scopes})),
             eligible_approvers=("principal:a", "principal:b", "principal:c"),
             minimum_approvals=2,
             issued_at=NOW - timedelta(hours=1),

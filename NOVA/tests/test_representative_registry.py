@@ -97,7 +97,7 @@ def governance_bundle(rule, revocations=()):
     mandate = AuthorityMandate(
         authority_ref=rule.authority_ref,
         entity_ref="entity:hsian:collective",
-        scopes=("response_rule:approve",),
+        scopes=tuple(sorted({"response_rule:approve", *rule.required_scopes})),
         eligible_approvers=("principal:a", "principal:b"),
         minimum_approvals=2,
         issued_at=NOW - timedelta(days=1),

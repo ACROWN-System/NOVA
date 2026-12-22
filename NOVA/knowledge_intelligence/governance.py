@@ -111,6 +111,14 @@ def response_rule_digest(rule) -> str:
         "status": rule.status,
         "effective_at": rule.effective_at.isoformat() if rule.effective_at else None,
         "expires_at": rule.expires_at.isoformat() if rule.expires_at else None,
+        "risk_class": rule.risk_class,
+        "organ_ref": rule.organ_ref,
+        "represented_entity_ref": rule.represented_entity_ref,
+        "allowed_audiences": list(rule.allowed_audiences),
+        "allowed_platforms": list(rule.allowed_platforms),
+        "allowed_resource_refs": list(rule.allowed_resource_refs),
+        "allowed_operations": list(rule.allowed_operations),
+        "allowed_capabilities": list(rule.allowed_capabilities),
     }
     return hashlib.sha256(_canonical(data)).hexdigest()
 
@@ -530,6 +538,8 @@ class HSIANGovernanceResolver:
                 raise GovernanceResolutionError("collective authority mandate is outside its validity window.")
             if _APPROVAL_SCOPE not in mandate.scopes:
                 raise GovernanceResolutionError("mandate does not authorise response-rule approval.")
+            if not set(rule.required_scopes).issubset(mandate.scopes):
+                raise GovernanceResolutionError("signed mandate does not include every scope required by this response rule.")
             if decision.authority_ref != mandate.authority_ref:
                 raise GovernanceResolutionError("approval decision does not belong to the matching mandate.")
             if decision.rule_digest != response_rule_digest(rule):

@@ -340,11 +340,53 @@ verifies:
 - a SHA-256 digest binding the decision to the exact immutable rule content;
 - validity windows, currently trusted signing keys, and root-signed revocations.
 
-The selected response is returned unchanged with rule, authority, and decision
-provenance. No match, missing or invalid evidence, expired authority, revoked
-decision, insufficient quorum, missing data scope, or conflicting response
-text results in escalation. This component does not write or send messages,
-draft new answers, infer policy, or present NOVA as an independent speaker.
+The selected response is returned unchanged with rule, authority, approval, and
+evidence provenance. No match, missing or invalid evidence, expired authority,
+revoked decision, insufficient quorum, missing data scope, or conflicting
+response text results in escalation. The selector itself does not write or send
+messages, generate new answers, infer policy, or present NOVA as an independent
+speaker.
+
+### Governed automatic response dispatch
+
+`response_dispatch.py` adds a separate dispatch-eligibility gate. It does not
+send a message. It only returns `auto_send_eligible` when the exact response
+has passed the selector and every dispatch boundary is satisfied:
+
+- the signed response rule declares a low-risk class: `routine` or
+  `bounded_information`;
+- the rule is bound to one exact Imperial or HSIAN organ, represented entity,
+  audience domain (`public`, `council`, or `imperial`), platform, exact
+  destination resource, operation, and connector capability;
+- the rule's required scopes include the exact
+  `organ:{organ_ref}:{audience}:{operation}` scope, and the root-signed
+  authority mandate includes every required rule scope;
+- current connector-provider permissions, NOVA-enabled capabilities, exact
+  resource allowlists, and the acting entity's access scopes all pass.
+
+A previously signed low-risk rule is a standing authorisation for repeated
+matching messages. It does not require a separate human confirmation for every
+message. The connector's confirmation gate is satisfied only after this exact
+rule and all platform/entity permissions have passed. This is not a blanket
+permission to publish, and it does not authorise deletes, edits, unrelated
+posts, or other capabilities.
+
+Rules marked `review_required`, `sensitive`, or `high_impact` return a
+draft for an authorised review path, never automatic dispatch. Unmatched,
+conflicting, unbound, expired, revoked, or out-of-scope messages escalate.
+A bounded-information rule requires signed evidence references.
+
+The rule defaults are deliberately non-dispatchable. Existing stored payloads
+without the new metadata are read as `review_required`; their earlier approval
+digests do not authorise the new execution metadata. Rules must be re-approved
+under the current digest before they can enter the automatic path.
+
+**Current boundary:** there is still no live outbound Slack sender connected to
+this gate. No messages are sent by these modules. The next integration step is
+a separately qualified sender that consumes only `auto_send_eligible`,
+rechecks the current resource permission at the action boundary, records an
+immutable delivery receipt, and treats retries idempotently. This gate is
+unit-testable without a platform token or network access.
 
 ### Governance trust and activation boundary
 
