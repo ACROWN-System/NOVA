@@ -233,7 +233,7 @@ def select_response(
             rule_ids=ids,
             authority_refs=authority_ids,
             approval_refs=approval_ids,
-            reason="Matching rules conflict in response text or dispatch scope; no automatic response is selected.",
+            reason="Conflicting rules differ in response text or dispatch scope; no automatic response is selected.",
         )
     selected = matches[0][0]
     evidence_ids = tuple(sorted({
