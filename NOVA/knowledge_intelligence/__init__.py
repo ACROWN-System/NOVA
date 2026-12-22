@@ -5,6 +5,8 @@ from .connectors import CapabilitySpec, ConnectorAuthorization, ConnectorManifes
 from .federation import EntityAccessGrant, EntityRelationship, EntityRepresentation, build_federated_access_context
 from .governance import ApprovalDecision, ApprovalSignature, AuthorityMandate, Ed25519SignatureVerifier, GovernanceRevocation, GovernanceStatusSnapshot, HSIANGovernanceResolver, TrustedGovernanceKey, governance_revocations_digest, response_rule_digest
 from .profiles import ExternalAccountLink, ProfileField, SubjectProfile
+from .representative import ResponseDecision, ResponseRule, select_response
+from .response_dispatch import ResponseDispatchContext, ResponseDispatchDecision, evaluate_response_dispatch
 from .ingest import IngestResult, KnowledgeRelation, KnowledgeSourceAdapter, ingest_from_adapter, ingest_records
 from .github_source import GitHubAPIError, GitHubPage, GitHubSourceAdapter, GitHubTransport, UrllibGitHubTransport
 from .slack_source import SlackAPIError, SlackConversationRef, SlackPage, SlackSourceAdapter, SlackThreadRef, SlackTransport, UrllibSlackTransport
@@ -40,6 +42,12 @@ __all__ = [
     "ExternalAccountLink",
     "ProfileField",
     "SubjectProfile",
+    "ResponseDecision",
+    "ResponseRule",
+    "select_response",
+    "ResponseDispatchContext",
+    "ResponseDispatchDecision",
+    "evaluate_response_dispatch",
     "EmbeddingProvider",
     "GitHubAPIError",
     "GitHubPage",
