@@ -34,6 +34,14 @@ def _rule_payload(rule: ResponseRule) -> str:
             "required_scopes": list(rule.required_scopes),
             "effective_at": rule.effective_at.isoformat() if rule.effective_at else None,
             "expires_at": rule.expires_at.isoformat() if rule.expires_at else None,
+            "risk_class": rule.risk_class,
+            "organ_ref": rule.organ_ref,
+            "represented_entity_ref": rule.represented_entity_ref,
+            "allowed_audiences": list(rule.allowed_audiences),
+            "allowed_platforms": list(rule.allowed_platforms),
+            "allowed_resource_refs": list(rule.allowed_resource_refs),
+            "allowed_operations": list(rule.allowed_operations),
+            "allowed_capabilities": list(rule.allowed_capabilities),
         },
         ensure_ascii=False,
         allow_nan=False,
@@ -46,6 +54,17 @@ def _rule_from_payload(payload: str) -> ResponseRule:
     value = json.loads(payload)
     value["trigger_phrases"] = tuple(value["trigger_phrases"])
     value["required_scopes"] = tuple(value["required_scopes"])
+    value.setdefault("risk_class", "review_required")
+    value.setdefault("organ_ref", None)
+    value.setdefault("represented_entity_ref", None)
+    value.setdefault("allowed_audiences", ())
+    value.setdefault("allowed_platforms", ())
+    value.setdefault("allowed_resource_refs", ())
+    value.setdefault("allowed_operations", ())
+    value.setdefault("allowed_capabilities", ())
+    for field in ("allowed_audiences", "allowed_platforms", "allowed_resource_refs",
+                  "allowed_operations", "allowed_capabilities"):
+        value[field] = tuple(value[field])
     for field in ("effective_at", "expires_at"):
         if value[field] is not None:
             value[field] = datetime.fromisoformat(value[field])
