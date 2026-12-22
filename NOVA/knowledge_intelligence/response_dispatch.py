@@ -20,7 +20,7 @@ from .connectors import (
     ConnectorManifest,
     authorize_connector_operation,
 )
-from .federation import AccessContext
+from .records import AccessContext
 from .governance import (
     ApprovalDecision,
     GovernanceRevocation,
