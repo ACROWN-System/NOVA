@@ -1682,34 +1682,35 @@
   "observations": {},
   "provider_rotation": {
     "ai-heart": {
-      "last_completed_at": "2026-12-22T04:51:30.245535+00:00",
+      "last_completed_at": "2026-12-22T11:36:54.742259+00:00",
       "last_probe_providers": [
+        "cloudflare",
         "groq"
       ],
-      "last_schedule_processed_at": "2026-12-22T04:51:30.245535+00:00",
+      "last_schedule_processed_at": "2026-12-22T11:36:54.742259+00:00",
       "last_schedule_reason": "ROLLING_INTERVAL",
       "last_scheduled_at": "2026-10-08T12:32:24.729000+00:00",
       "last_scheduled_provider": "mistral",
       "last_selection_decision": {
         "details": {},
-        "due_at": "2026-12-22T05:54:38.910650+00:00",
+        "due_at": "2026-12-22T10:51:30.245535+00:00",
         "preempted": false,
-        "provider": "groq",
-        "reason": "SCHEDULED_PENDING"
+        "provider": "cloudflare",
+        "reason": "SCHEDULED_DUE"
       },
-      "last_selection_reason": "SCHEDULED_PENDING",
+      "last_selection_reason": "SCHEDULED_DUE",
       "last_skipped_providers": [],
-      "next_index": 2,
-      "next_provider": "cloudflare",
+      "next_index": 1,
+      "next_provider": "gemini",
       "probe_queue": [
-        "cloudflare",
         "gemini",
+        "cloudflare",
         "groq"
       ],
       "probe_schedule": {
-        "cloudflare": "2026-12-22T10:51:30.245535+00:00",
-        "gemini": "2026-12-22T16:51:30.245535+00:00",
-        "groq": "2026-12-22T22:51:30.245535+00:00"
+        "cloudflare": "2026-12-22T23:36:54.742259+00:00",
+        "gemini": "2026-12-22T17:36:54.742259+00:00",
+        "groq": "2026-12-23T05:36:54.742259+00:00"
       },
       "schedule_interval_seconds": 21600.0,
       "schedule_status": "READY"
@@ -1756,14 +1757,14 @@
       "state": "INVESTIGATION_REQUIRED"
     },
     "rca-8ad2c30090b5776a": {
-      "candidate_sha": "b31e2f098d7cf272378911ce71ac6a2f041dff6a",
+      "candidate_sha": "49145b654defb95355eb062812a4ffef0be035f4",
       "case_id": "rca-8ad2c30090b5776a",
       "expected_result": "Provider response satisfies NOVA's required structured response contract.",
       "failure_class": "transient",
       "first_seen": "2026-11-09T06:41:07.815000+00:00",
-      "last_seen": "2026-12-21T23:54:37.380931+00:00",
+      "last_seen": "2026-12-22T11:36:54.527591+00:00",
       "observed_result": "transient:NOT_APPLICABLE",
-      "occurrences": 74,
+      "occurrences": 75,
       "reopened_count": 0,
       "source": "cloudflare:@cf/meta/llama-3.1-8b-instruct-fast",
       "state": "INVESTIGATION_REQUIRED"
@@ -2513,36 +2514,9 @@
     "ai-heart:cloudflare:@cf/meta/llama-3.1-8b-instruct-fast": {
       "actual_model": "@cf/meta/llama-3.1-8b-instruct-fast",
       "credential_env": "CLOUDFLARE_API_TOKEN_02",
-      "failure_streak": 74,
+      "failure_streak": 75,
       "health_status": "UNACCEPTABLE",
       "history": [
-        {
-          "action": "FAILOVER_AND_ALERT",
-          "actual_model": null,
-          "api_status": 401,
-          "authentication": "FAIL",
-          "baseline_latency_ms": 340.302,
-          "capacity": {
-            "call_allowances": {},
-            "measurement_state": "NOT_EXPOSED",
-            "metrics": {},
-            "observed_at": "2026-12-06T12:32:25.276944+00:00",
-            "provider": "cloudflare",
-            "resources": {}
-          },
-          "credential_env": "CLOUDFLARE_API_TOKEN_02",
-          "error_class": "transient",
-          "error_detail": "{\"body\":\"REDACTED\",\"http_status\":401}",
-          "health_status": "UNACCEPTABLE",
-          "latency_degraded": false,
-          "latency_ms": 172.895,
-          "observed_at": "2026-12-06T12:32:25.277063+00:00",
-          "probe_role": "scheduled_probe",
-          "provider": "cloudflare",
-          "quality_status": "NOT_APPLICABLE",
-          "requested_model": "@cf/meta/llama-3.1-8b-instruct-fast",
-          "response_valid": false
-        },
         {
           "action": "FAILOVER_AND_ALERT",
           "actual_model": null,
@@ -3163,6 +3137,33 @@
           "quality_status": "NOT_APPLICABLE",
           "requested_model": "@cf/meta/llama-3.1-8b-instruct-fast",
           "response_valid": false
+        },
+        {
+          "action": "FAILOVER_AND_ALERT",
+          "actual_model": null,
+          "api_status": 401,
+          "authentication": "FAIL",
+          "baseline_latency_ms": 340.302,
+          "capacity": {
+            "call_allowances": {},
+            "measurement_state": "NOT_EXPOSED",
+            "metrics": {},
+            "observed_at": "2026-12-22T11:36:54.527319+00:00",
+            "provider": "cloudflare",
+            "resources": {}
+          },
+          "credential_env": "CLOUDFLARE_API_TOKEN_02",
+          "error_class": "transient",
+          "error_detail": "{\"body\":\"REDACTED\",\"http_status\":401}",
+          "health_status": "UNACCEPTABLE",
+          "latency_degraded": false,
+          "latency_ms": 782.482,
+          "observed_at": "2026-12-22T11:36:54.527527+00:00",
+          "probe_role": "scheduled_probe",
+          "provider": "cloudflare",
+          "quality_status": "NOT_APPLICABLE",
+          "requested_model": "@cf/meta/llama-3.1-8b-instruct-fast",
+          "response_valid": false
         }
       ],
       "last_action": "FAILOVER_AND_ALERT",
@@ -3170,7 +3171,7 @@
         "call_allowances": {},
         "measurement_state": "NOT_EXPOSED",
         "metrics": {},
-        "observed_at": "2026-12-21T23:54:37.380813+00:00",
+        "observed_at": "2026-12-22T11:36:54.527319+00:00",
         "provider": "cloudflare",
         "resources": {}
       },
@@ -3184,7 +3185,7 @@
           "call_allowances": {},
           "measurement_state": "NOT_EXPOSED",
           "metrics": {},
-          "observed_at": "2026-12-21T23:54:37.380813+00:00",
+          "observed_at": "2026-12-22T11:36:54.527319+00:00",
           "provider": "cloudflare",
           "resources": {}
         },
@@ -3193,8 +3194,8 @@
         "error_detail": "{\"body\":\"REDACTED\",\"http_status\":401}",
         "health_status": "UNACCEPTABLE",
         "latency_degraded": false,
-        "latency_ms": 526.705,
-        "observed_at": "2026-12-21T23:54:37.380898+00:00",
+        "latency_ms": 782.482,
+        "observed_at": "2026-12-22T11:36:54.527527+00:00",
         "probe_role": "scheduled_probe",
         "provider": "cloudflare",
         "quality_status": "NOT_APPLICABLE",
@@ -6918,96 +6919,6 @@
               }
             },
             "estimated_next_reset_at": {
-              "requests": "2026-12-06T20:54:53.589686+00:00",
-              "tokens": "2026-12-06T20:53:30.331686+00:00"
-            },
-            "last_request_usage": {
-              "completion_time": 0.037233138,
-              "completion_tokens": 37,
-              "completion_tokens_details": "{'reasoning_tokens': 8}",
-              "prompt_time": 0.007908863,
-              "prompt_tokens": 163,
-              "queue_time": 0.118121625,
-              "total_time": 0.045142001,
-              "total_tokens": 200
-            },
-            "measurement_state": "OBSERVED",
-            "metrics": {
-              "requests": {
-                "limit": 1000,
-                "measurement_type": "CALL_ALLOWANCE",
-                "remaining": 999,
-                "reset_after_seconds": 86.4,
-                "source": "http_response_headers",
-                "unit": "requests",
-                "window_seconds": null
-              },
-              "tokens": {
-                "limit": 8000,
-                "measurement_type": "CALL_ALLOWANCE",
-                "remaining": 7581,
-                "reset_after_seconds": 3.142,
-                "source": "http_response_headers",
-                "unit": "tokens",
-                "window_seconds": null
-              }
-            },
-            "observed_at": "2026-12-06T20:53:27.189686+00:00",
-            "provider": "groq",
-            "resources": {}
-          },
-          "credential_env": "GROQ_API_KEY_01",
-          "error_class": null,
-          "error_detail": null,
-          "health_status": "HEALTHY",
-          "latency_degraded": false,
-          "latency_ms": 293.309,
-          "observed_at": "2026-12-06T20:53:27.189808+00:00",
-          "probe_role": "failover_probe",
-          "provider": "groq",
-          "quality_status": "PASS",
-          "requested_model": "openai/gpt-oss-20b",
-          "response_headers": {
-            "x-ratelimit-limit-requests": "1000",
-            "x-ratelimit-limit-tokens": "8000",
-            "x-ratelimit-remaining-requests": "999",
-            "x-ratelimit-remaining-tokens": "7581",
-            "x-ratelimit-reset-requests": "1m26.4s",
-            "x-ratelimit-reset-tokens": "3.142s",
-            "x-request-id": "req_01m96j43ake57brv8e7r0dabga"
-          },
-          "response_valid": true
-        },
-        {
-          "action": "MAINTAIN",
-          "actual_model": "openai/gpt-oss-20b",
-          "api_status": 200,
-          "authentication": "PASS",
-          "baseline_latency_ms": 280.486,
-          "capacity": {
-            "call_allowances": {
-              "requests": {
-                "limit": 1000,
-                "measurement_type": "CALL_ALLOWANCE",
-                "name": "requests",
-                "remaining": 999,
-                "reset_after_seconds": 86.4,
-                "source": "rate_limit_observation",
-                "unit": "requests",
-                "window_seconds": null
-              },
-              "tokens": {
-                "limit": 8000,
-                "measurement_type": "CALL_ALLOWANCE",
-                "name": "tokens",
-                "remaining": 7581,
-                "reset_after_seconds": 3.142,
-                "source": "rate_limit_observation",
-                "unit": "tokens",
-                "window_seconds": null
-              }
-            },
-            "estimated_next_reset_at": {
               "requests": "2026-12-07T11:46:54.328602+00:00",
               "tokens": "2026-12-07T11:45:31.070602+00:00"
             },
@@ -9047,6 +8958,96 @@
             "x-request-id": "req_01mae1e74gecvt2ms1kwh6ypcx"
           },
           "response_valid": true
+        },
+        {
+          "action": "MAINTAIN",
+          "actual_model": "openai/gpt-oss-20b",
+          "api_status": 200,
+          "authentication": "PASS",
+          "baseline_latency_ms": 278.634,
+          "capacity": {
+            "call_allowances": {
+              "requests": {
+                "limit": 100,
+                "measurement_type": "CALL_ALLOWANCE",
+                "name": "requests",
+                "remaining": 99,
+                "reset_after_seconds": 864.0,
+                "source": "rate_limit_observation",
+                "unit": "requests",
+                "window_seconds": null
+              },
+              "tokens": {
+                "limit": 8000,
+                "measurement_type": "CALL_ALLOWANCE",
+                "name": "tokens",
+                "remaining": 7702,
+                "reset_after_seconds": 2.235,
+                "source": "rate_limit_observation",
+                "unit": "tokens",
+                "window_seconds": null
+              }
+            },
+            "estimated_next_reset_at": {
+              "requests": "2026-12-22T11:51:18.742081+00:00",
+              "tokens": "2026-12-22T11:36:56.977081+00:00"
+            },
+            "last_request_usage": {
+              "completion_time": 0.037970512,
+              "completion_tokens": 37,
+              "completion_tokens_details": "{'reasoning_tokens': 8}",
+              "prompt_time": 0.008035658,
+              "prompt_tokens": 163,
+              "queue_time": 0.074468627,
+              "total_time": 0.04600617,
+              "total_tokens": 200
+            },
+            "measurement_state": "OBSERVED",
+            "metrics": {
+              "requests": {
+                "limit": 100,
+                "measurement_type": "CALL_ALLOWANCE",
+                "remaining": 99,
+                "reset_after_seconds": 864.0,
+                "source": "http_response_headers",
+                "unit": "requests",
+                "window_seconds": null
+              },
+              "tokens": {
+                "limit": 8000,
+                "measurement_type": "CALL_ALLOWANCE",
+                "remaining": 7702,
+                "reset_after_seconds": 2.235,
+                "source": "http_response_headers",
+                "unit": "tokens",
+                "window_seconds": null
+              }
+            },
+            "observed_at": "2026-12-22T11:36:54.742081+00:00",
+            "provider": "groq",
+            "resources": {}
+          },
+          "credential_env": "GROQ_API_KEY_01",
+          "error_class": null,
+          "error_detail": null,
+          "health_status": "HEALTHY",
+          "latency_degraded": false,
+          "latency_ms": 213.993,
+          "observed_at": "2026-12-22T11:36:54.742221+00:00",
+          "probe_role": "failover_probe",
+          "provider": "groq",
+          "quality_status": "PASS",
+          "requested_model": "openai/gpt-oss-20b",
+          "response_headers": {
+            "x-ratelimit-limit-requests": "100",
+            "x-ratelimit-limit-tokens": "8000",
+            "x-ratelimit-remaining-requests": "99",
+            "x-ratelimit-remaining-tokens": "7702",
+            "x-ratelimit-reset-requests": "14m24s",
+            "x-ratelimit-reset-tokens": "2.235s",
+            "x-request-id": "req_01maermhj5e80sm16d1a0sspvb"
+          },
+          "response_valid": true
         }
       ],
       "last_action": "MAINTAIN",
@@ -9066,25 +9067,25 @@
             "limit": 8000,
             "measurement_type": "CALL_ALLOWANCE",
             "name": "tokens",
-            "remaining": 7625,
-            "reset_after_seconds": 2.812,
+            "remaining": 7702,
+            "reset_after_seconds": 2.235,
             "source": "rate_limit_observation",
             "unit": "tokens",
             "window_seconds": null
           }
         },
         "estimated_next_reset_at": {
-          "requests": "2026-12-22T05:05:54.245387+00:00",
-          "tokens": "2026-12-22T04:51:33.057387+00:00"
+          "requests": "2026-12-22T11:51:18.742081+00:00",
+          "tokens": "2026-12-22T11:36:56.977081+00:00"
         },
         "last_request_usage": {
-          "completion_time": 0.037902662,
+          "completion_time": 0.037970512,
           "completion_tokens": 37,
           "completion_tokens_details": "{'reasoning_tokens': 8}",
-          "prompt_time": 0.00797904,
+          "prompt_time": 0.008035658,
           "prompt_tokens": 163,
-          "queue_time": 0.113160729,
-          "total_time": 0.045881702,
+          "queue_time": 0.074468627,
+          "total_time": 0.04600617,
           "total_tokens": 200
         },
         "measurement_state": "OBSERVED",
@@ -9101,14 +9102,14 @@
           "tokens": {
             "limit": 8000,
             "measurement_type": "CALL_ALLOWANCE",
-            "remaining": 7625,
-            "reset_after_seconds": 2.812,
+            "remaining": 7702,
+            "reset_after_seconds": 2.235,
             "source": "http_response_headers",
             "unit": "tokens",
             "window_seconds": null
           }
         },
-        "observed_at": "2026-12-22T04:51:30.245387+00:00",
+        "observed_at": "2026-12-22T11:36:54.742081+00:00",
         "provider": "groq",
         "resources": {}
       },
@@ -9134,25 +9135,25 @@
               "limit": 8000,
               "measurement_type": "CALL_ALLOWANCE",
               "name": "tokens",
-              "remaining": 7625,
-              "reset_after_seconds": 2.812,
+              "remaining": 7702,
+              "reset_after_seconds": 2.235,
               "source": "rate_limit_observation",
               "unit": "tokens",
               "window_seconds": null
             }
           },
           "estimated_next_reset_at": {
-            "requests": "2026-12-22T05:05:54.245387+00:00",
-            "tokens": "2026-12-22T04:51:33.057387+00:00"
+            "requests": "2026-12-22T11:51:18.742081+00:00",
+            "tokens": "2026-12-22T11:36:56.977081+00:00"
           },
           "last_request_usage": {
-            "completion_time": 0.037902662,
+            "completion_time": 0.037970512,
             "completion_tokens": 37,
             "completion_tokens_details": "{'reasoning_tokens': 8}",
-            "prompt_time": 0.00797904,
+            "prompt_time": 0.008035658,
             "prompt_tokens": 163,
-            "queue_time": 0.113160729,
-            "total_time": 0.045881702,
+            "queue_time": 0.074468627,
+            "total_time": 0.04600617,
             "total_tokens": 200
           },
           "measurement_state": "OBSERVED",
@@ -9169,14 +9170,14 @@
             "tokens": {
               "limit": 8000,
               "measurement_type": "CALL_ALLOWANCE",
-              "remaining": 7625,
-              "reset_after_seconds": 2.812,
+              "remaining": 7702,
+              "reset_after_seconds": 2.235,
               "source": "http_response_headers",
               "unit": "tokens",
               "window_seconds": null
             }
           },
-          "observed_at": "2026-12-22T04:51:30.245387+00:00",
+          "observed_at": "2026-12-22T11:36:54.742081+00:00",
           "provider": "groq",
           "resources": {}
         },
@@ -9185,9 +9186,9 @@
         "error_detail": null,
         "health_status": "HEALTHY",
         "latency_degraded": false,
-        "latency_ms": 315.18,
-        "observed_at": "2026-12-22T04:51:30.245503+00:00",
-        "probe_role": "scheduled_probe",
+        "latency_ms": 213.993,
+        "observed_at": "2026-12-22T11:36:54.742221+00:00",
+        "probe_role": "failover_probe",
         "provider": "groq",
         "quality_status": "PASS",
         "requested_model": "openai/gpt-oss-20b",
@@ -9195,15 +9196,14 @@
           "x-ratelimit-limit-requests": "100",
           "x-ratelimit-limit-tokens": "8000",
           "x-ratelimit-remaining-requests": "99",
-          "x-ratelimit-remaining-tokens": "7625",
+          "x-ratelimit-remaining-tokens": "7702",
           "x-ratelimit-reset-requests": "14m24s",
-          "x-ratelimit-reset-tokens": "2.812s",
-          "x-request-id": "req_01mae1e74gecvt2ms1kwh6ypcx"
+          "x-ratelimit-reset-tokens": "2.235s",
+          "x-request-id": "req_01maermhj5e80sm16d1a0sspvb"
         },
         "response_valid": true
       },
       "latency_ms": [
-        293.309,
         223.293,
         287.178,
         332.336,
@@ -9226,7 +9226,8 @@
         278.634,
         402.167,
         276.114,
-        315.18
+        315.18,
+        213.993
       ],
       "namespace": "ai-heart",
       "provider": "groq",
@@ -9521,5 +9522,5 @@
       "requested_model": "mistral-small-latest"
     }
   },
-  "updated_at": "2026-12-22T05:40:46.824650+00:00"
+  "updated_at": "2026-12-22T11:36:54.742238+00:00"
 }
