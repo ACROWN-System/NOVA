@@ -209,6 +209,56 @@ source and durable anti-rollback enforcement; this module alone does not
 provide instantaneous revocation. This implementation remains review-only and fail-closed.
 
 
+
+### Governed automatic responses and organ boundaries
+
+NOVA's response pipeline separates message understanding, response selection,
+dispatch eligibility, and the eventual platform write. These are separate
+stages; reading a message does not confer permission to publish a reply.
+
+The current deterministic selector chooses only exact pre-authored response
+rules after cryptographic governance verification. A selected rule is now
+bound to its represented entity, Imperial organ, audience domain, platform,
+exact destination resource, operation, connector capability, risk class, and
+required entity scopes. The root-signed authority mandate must include every
+scope required by the rule; approval of a rule alone cannot exceed the signed
+mandate's scope.
+
+The dispatch gate permits automatic eligibility only for signed
+`routine` or `bounded_information` rules and only when:
+- the organ and represented entity match the incoming message's trusted
+  routing context;
+- the audience domain matches (public, council, or Imperial);
+- platform, exact destination resource, operation and capability are all
+  explicitly listed in the rule;
+- current connector grants, NOVA capability enablement, exact provider
+  resource allowlist and acting-entity scopes all pass;
+- the rule is current, unrevoked and carries its signed approval/evidence
+  references.
+
+This is standing authorisation for repeated instances of a pre-approved,
+low-risk response. It avoids per-message manual confirmation for that narrow
+class. Sensitive, high-impact, review-required, unbound, ambiguous, conflicting
+or out-of-scope messages remain drafts or escalations. A public communications
+organ cannot use an Imperial-only rule or publish into a council or Imperial
+resource unless the rule and its mandate explicitly allow that exact domain.
+
+The gate returns `auto_send_eligible`; it does not call a platform API.
+The current Slack message capability catalogue includes a confirmation gate
+for writes, but the response dispatch layer satisfies that gate only after
+the exact signed standing rule and independent connector/entity permissions
+pass. This is not a general confirmation bypass: it does not authorise
+unlisted capabilities or destructive actions.
+
+There is no live outbound Slack sender connected yet. Before sending is
+enabled, a separate sender must consume only `auto_send_eligible` results,
+re-evaluate resource permissions at the action boundary, write only the
+authorised reply, record an immutable delivery receipt, and make retries
+idempotent. No live messages are sent by the current selector or dispatch
+gate.
+
+
+
 ## 9. Current implementation status
 
 | Capability | Status |
@@ -217,6 +267,8 @@ provide instantaneous revocation. This implementation remains review-only and fa
 | Directed entity representation and explicit access-grant model | Implemented in initial local policy layer |
 | Relationship-only access denial and one-hop grant resolution | Implemented and unit-tested |
 | Platform capability manifest and exact-resource authorization | Implemented and unit-tested |
+| Exact-rule response selection with signed governance | Implemented and unit-tested |
+| Low-risk, organ/audience/resource-bound automatic dispatch eligibility | Implemented and unit-tested; no sender connected |
 | Slack, Discord, X, Matrix, Mattermost, Zulip live adapters | Not implemented |
 | Slack private message/DM sync into the NOVA store | Not implemented |
 | Cross-platform identity proofing and account linking | Not implemented |
