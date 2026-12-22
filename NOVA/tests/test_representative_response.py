@@ -60,7 +60,9 @@ def governance_for(rules, *, minimum_approvals=2, revocations=()):
     mandate = AuthorityMandate(
         authority_ref=first.authority_ref,
         entity_ref="entity:hsian:collective",
-        scopes=("response_rule:approve",),
+        scopes=tuple(sorted({"response_rule:approve", *{
+            scope for candidate in rules for scope in candidate.required_scopes
+        }})),
         eligible_approvers=("principal:a", "principal:b", "principal:c"),
         minimum_approvals=minimum_approvals,
         issued_at=NOW - timedelta(days=1),
