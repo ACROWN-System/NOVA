@@ -83,25 +83,26 @@ These labels are a proposed policy vocabulary; their exact mapping to repository
 
 NOVA must enforce least privilege, resource-level allowlists, expiry, revocation, purpose limitation, and auditable access where supported. Access by one organ does not create an entitlement for other organs. Information retrieved for an authorised internal task does not automatically become suitable for a public answer.
 
-## 6. Credential custody: GitHub Secrets are useful, but not universal root custody
+## 6. Credential protection and sensitive-information disclosure
 
-Credentials should be placed according to their purpose, authority, exposure consequences, and the security capabilities of the platform.
+Credentials and other sensitive information must be protected according to their purpose, authority, exposure consequences, and the security capabilities of the custody environment.
 
-GitHub Actions Secrets are a legitimate mechanism for supplying selected sensitive values to authorised workflows. Depending on the workflow and risk decision, these may include API tokens, deployment credentials, limited-purpose signing credentials, test-wallet seed material, or other purpose-specific secret values. A seed phrase is not categorically excluded from every GitHub Secret use case; the decision must be explicit and risk-assessed.
+Public-facing architecture and communication documents should explain the security principles without disclosing unnecessary operational details. Unless disclosure is necessary and authorised, do not publish:
 
-However, a GitHub Secret is not equivalent to offline root-key custody or a hardware security module. GitHub documents that secrets are encrypted before upload and made available to workflows when explicitly referenced. Environment secrets can be protected by required reviewers. GitHub also warns that repository write access has implications for secret access and that automatic redaction is not guaranteed for transformed values. See the [GitHub Actions secrets documentation](https://docs.github.com/en/actions/concepts/security/secrets), [using secrets in workflows](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets), and [secure-use reference](https://docs.github.com/en/actions/reference/security/secure-use).
+- exact storage locations, hosting providers, repository or vault paths, or storage topology for sensitive information;
+- secret names, credential identifiers, key formats, recovery procedures, or access routes;
+- which particular organ, account, workflow, or service can retrieve a sensitive credential;
+- detailed custody arrangements, security configurations, or operational procedures that could help an unauthorised party target the system.
 
-Therefore:
+Sensitive operational details should be available only to the Imperial constituents and organs whose duties require them, and to auditors or reviewers through an appropriately controlled disclosure process. Public explanations may describe the existence and purpose of access controls, encryption, credential separation, review, revocation, rotation, and recovery without identifying where or exactly how those controls are implemented.
 
-- Store only the secrets a particular workflow requires; scope them to the narrowest repository or environment possible.
-- Prefer short-lived credentials, purpose-specific derived keys, limited-value test wallets, and OIDC federation where a supported provider permits it.
-- Do not commit secret values to source files, ordinary configuration, artifacts, or logs. Do not expose them in chat or public Slack messages.
-- A purpose-limited seed phrase may be placed in an appropriately restricted GitHub Secret only when a reviewed workflow genuinely needs it and the resulting workflow/repository exposure is accepted.
-- Do not place the master recovery phrase for a high-value Imperial wallet or the highest-level constitutional/root signing key into an ordinary repository workflow. Keep such root custody separately protected, with a documented recovery and rotation procedure.
-- A communications organ such as the Imperial Slack account receives only the credentials and approved information necessary for communication; it does not receive root custody merely because it represents Emperor HSIAN.
-- Separate public keys, access tokens, signing keys, wallet recovery phrases, and authority mandates in both the registry and the custody policy. They are not interchangeable.
+The underlying credential policy should distinguish public verification material, ordinary access credentials, purpose-limited operational credentials, signing authority, and high-impact recovery or root material. These categories require different protection and approval levels. A credential being stored in an encrypted or designated secret store does not by itself guarantee that workflows, administrators, compromised software, or compromised execution environments cannot expose or misuse it.
 
-The exact custody method must reflect the actual platform threat model. “Stored as a secret” means protected at rest and controlled for workflow use; it does not mean no authorised workflow, repository maintainer, compromised action, or compromised runner could ever expose or misuse the value.
+NOVA should apply least privilege, narrow purpose and resource scopes, expiry where practical, revocation and rotation, separation of duties, secure recovery, and audit records. Use short-lived or delegated credentials where supported and appropriate. Do not place sensitive values in source code, ordinary configuration, build artifacts, logs, or public communications.
+
+The exact custody method, storage locations, platform-specific configuration, and credential-to-organ relationship belong in restricted operational security records—not in this public conceptual model. Authorised auditors should receive sufficient evidence to assess controls through a controlled channel, without requiring unnecessary publication of sensitive infrastructure details.
+
+An Imperial communications organ receives only the information and credentials required for its communications mandate. Its outward-facing role does not justify access to unrelated credential-critical material or unrestricted operational authority.
 
 ## 7. One evolving cognitive system, with traceable contributions
 
@@ -191,11 +192,11 @@ It is an Imperial communications organ—the metaphorical mouth of Emperor HSIAN
 **Does an Imperial organ have the Emperor's full authority?**  
 No. Each organ has its own security clearance and operational mandate. Authority to communicate, research, administer, or access a resource does not imply authority over other Imperial duties, root credentials, treasury assets, the council, or the wider network.
 
-**Can an Imperial organ use GitHub Secrets?**  
-A development or automation organ may use appropriately scoped GitHub Secrets when a workflow requires them. Some purpose-limited seed material may be used as a secret in a reviewed workflow where the exposure is accepted. This does not make GitHub Secrets equivalent to offline root custody, and each workflow's access and repository permissions must be assessed.
+**How are sensitive credentials protected?**  
+Their custody and use are governed by restricted operational security procedures. Public documentation describes the principles—least privilege, purpose limitation, credential separation, revocation, recovery, and auditability—without identifying storage locations, providers, secret names, or access routes.
 
-**Can the Imperial Slack account access every Imperial secret?**  
-No. Its communication function does not justify access to unrelated private repositories, wallet recovery phrases, root signing keys, or credential-critical information.
+**Can the Imperial Slack account access every restricted Imperial resource?**  
+No. Its communications function does not justify access to unrelated confidential information, credential-critical material, or operational capabilities outside its mandate.
 
 **Does the model claim that Emperor HSIAN is conscious?**  
 No. It describes an intended architecture and coordination model. It neither establishes nor dismisses subjective experience in biological or artificial systems.
@@ -216,7 +217,7 @@ No. Project identity and internal governance do not create external legal author
 3. Treat public HSIAN, Councilor HSIAN, and the Imperial domain as distinct role and information boundaries. Do not infer authority or access from affiliation alone.
 4. Register each Imperial organ with a defined purpose, security clearance, operational mandate, permitted channels/resources, and revocation path.
 5. Treat access, disclosure, and action authority as separate permissions. An organ may receive information for internal use without being allowed to publish or act on it.
-6. Place credentials according to their purpose and risk. GitHub Secrets can hold selected workflow secrets, including purpose-limited seed material when explicitly approved; this does not make GitHub a universal root-key custody system.
+6. Protect credentials according to their purpose and risk. Keep exact custody locations, providers, secret names, and access arrangements in restricted operational security records; do not expose them in public-facing architecture documents unless specifically authorised and necessary.
 7. Preserve provenance, uncertainty, source attribution, and action accountability even as cognitive functions become more integrated.
 8. Distinguish **implemented**, **qualified**, **planned**, and **speculative** capabilities in every material audit or public statement.
 9. Never claim that current software is a BCI, that neural integration has occurred, or that any particular consciousness or personal-continuity outcome is established.
